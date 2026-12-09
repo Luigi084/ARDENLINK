@@ -1,8 +1,8 @@
 # Historique des versions d'ARDENLINK
 
 ## 0.6.7 — 9 décembre 2026
-- Mode tuiles : pendant un glisser d'une moitié à l'autre, le curseur de Windows reste caché (seul celui de l'hôte est visible) et la souris est bien rendue à l'autre moitié au relâchement.
-- Hôte : souris virtuelle du moteur sans accélération sous KDE (le curseur de l'hôte suit exactement celui du client pendant un glisser, plus de décalage ni de saut au relâchement).
+- Mode tuiles : glisser une fenêtre ou une sélection d'une moitié à l'autre suit exactement la souris, sans second curseur ni saut au relâchement. Pendant le glisser, la fenêtre de départ envoie la position réelle du curseur, même hors de sa moitié, et le moteur ARDENLINK (révision 3) l'accepte sur tout le bureau. Le curseur de Windows reste caché.
+- Hôte : souris virtuelle du moteur sans accélération sous KDE.
 
 ## 0.6.6 — 9 décembre 2026
 - Mode tuiles : déplacer une fenêtre ou faire une sélection d'une moitié à l'autre ne bute plus au milieu de l'écran (bouton enfoncé hors de la moitié de départ : déplacement relatif transmis à l'hôte).

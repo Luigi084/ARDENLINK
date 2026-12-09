@@ -1,22 +1,90 @@
+diff --git a/src/input.cpp b/src/input.cpp
+index 860ad57..3b90a5f 100644
+--- a/src/input.cpp
++++ b/src/input.cpp
+@@ -9,6 +9,7 @@ extern "C" {
+ }
+ 
+ // standard includes
++#include <atomic>
+ #include <algorithm>
+ #include <bitset>
+ #include <chrono>
+@@ -45,6 +46,13 @@ constexpr int WHEEL_DELTA = 120;  ///< Standard Windows wheel delta used to norm
+ 
+ using namespace std::literals;
+ 
++// ARDENLINK : vrai quand la capture est limitee a une zone de l'ecran (mode tuiles, kmsgrab).
++// La souris absolue peut alors sortir de la zone filmee, pour qu'un glisser commence dans une
++// moitie de l'ecran continue dans l'autre.
++namespace ardenlink {
++  std::atomic<bool> crop_active {false};
++}
++
+ namespace input {
+ 
+   constexpr auto MAX_GAMEPADS = std::min((std::size_t) platf::MAX_GAMEPADS, sizeof(std::int16_t) * 8);  ///< Maximum gamepads representable by the active gamepad mask.
+@@ -842,14 +850,23 @@ namespace input {
+     auto scalarX = touch_port.width / size.first;
+     auto scalarY = touch_port.height / size.second;
+ 
+-    float x = std::clamp(val.first, 0.0f, size.first) * scalarX;
+-    float y = std::clamp(val.second, 0.0f, size.second) * scalarY;
+-
+     auto offsetX = touch_port.client_offsetX;
+     auto offsetY = touch_port.client_offsetY;
+ 
+-    x = std::clamp(x, offsetX, (size.first * scalarX) - offsetX);
+-    y = std::clamp(y, offsetY, (size.second * scalarY) - offsetY);
++    float x, y;
++    if (ardenlink::crop_active && touch_port.env_width > 0 && touch_port.env_height > 0) {
++      // ARDENLINK : bornes = le bureau entier (et non la seule zone filmee)
++      const float min_x = (float) (touch_port.env_offset_x - touch_port.offset_x);
++      const float min_y = (float) (touch_port.env_offset_y - touch_port.offset_y);
++      x = std::clamp(val.first * scalarX, offsetX + min_x, offsetX + min_x + (float) touch_port.env_width);
++      y = std::clamp(val.second * scalarY, offsetY + min_y, offsetY + min_y + (float) touch_port.env_height);
++    } else {
++      x = std::clamp(val.first, 0.0f, size.first) * scalarX;
++      y = std::clamp(val.second, 0.0f, size.second) * scalarY;
++
++      x = std::clamp(x, offsetX, (size.first * scalarX) - offsetX);
++      y = std::clamp(y, offsetY, (size.second * scalarY) - offsetY);
++    }
+ 
+     /*
+     x and y here below have the coordinates of the surface of the streaming resolution,
 diff --git a/src/platform/linux/kmsgrab.cpp b/src/platform/linux/kmsgrab.cpp
-index 4119755..8e953d3 100644
+index 4119755..dc1b8fc 100644
 --- a/src/platform/linux/kmsgrab.cpp
 +++ b/src/platform/linux/kmsgrab.cpp
-@@ -7,6 +7,7 @@
+@@ -7,6 +7,8 @@
  #include <errno.h>
  #include <fcntl.h>
  #include <filesystem>
++#include <atomic>
 +#include <fstream>
  #include <future>
  #include <ranges>
  #include <stdexcept>
-@@ -1178,6 +1179,33 @@ namespace platf {
+@@ -40,6 +42,10 @@
+ using namespace std::literals;
+ namespace fs = std::filesystem;
+ 
++namespace ardenlink {
++  extern std::atomic<bool> crop_active;
++}
++
+ namespace platf {
+ 
+   namespace kms {
+@@ -1178,6 +1184,35 @@ namespace platf {
          offset_y = viewport.offset_y;
          output_name = viewport.output_name;
  
 +        // ARDENLINK : mode tuiles. Le fichier designe par ARDENLINK_CROP_FILE contient
 +        // « x y largeur hauteur » (pixels de l'ecran) : seule cette zone est capturee et encodee,
 +        // et la souris absolue est ramenee a cette zone. Fichier absent ou vide : ecran entier.
++        ::ardenlink::crop_active = false;
 +        if (const char *crop_file = std::getenv("ARDENLINK_CROP_FILE"); crop_file && *crop_file) {
 +          std::ifstream in {crop_file};
 +          int cx = 0, cy = 0, cw = 0, ch = 0;
@@ -28,6 +96,7 @@ index 4119755..8e953d3 100644
 +              img_offset_y += cy;
 +              ardenlink_crop_x = cx;
 +              ardenlink_crop_y = cy;
++              ::ardenlink::crop_active = true;
 +              offset_x += (int) (cx * sx);
 +              offset_y += (int) (cy * sy);
 +              width = cw;
@@ -44,7 +113,7 @@ index 4119755..8e953d3 100644
          plane_id = plane->plane_id;
          crtc_id = plane->crtc_id;
          crtc_index = card.get_crtc_index_by_id(plane->crtc_id);
-@@ -1593,6 +1621,8 @@ namespace platf {
+@@ -1593,6 +1628,8 @@ namespace platf {
        int img_width;  ///< Img width.
        int img_height;  ///< Img height.
        int img_offset_x;  ///< Img offset x.
@@ -53,7 +122,7 @@ index 4119755..8e953d3 100644
        int img_offset_y;  ///< Img offset y.
  
        kms::empty_plane_timer_t empty_plane_timer {250ms};  ///< Reinitializes capture once the captured plane stays empty.
-@@ -2015,8 +2045,9 @@ namespace platf {
+@@ -2015,8 +2052,9 @@ namespace platf {
              img->serial = captured_cursor.serial;
            }
  
@@ -65,3 +134,33 @@ index 4119755..8e953d3 100644
            img->src_w = captured_cursor.src_w;
            img->src_h = captured_cursor.src_h;
            img->width = captured_cursor.dst_w;
+diff --git a/src/platform/virtualhid_input.cpp b/src/platform/virtualhid_input.cpp
+index 854c796..1dd5e89 100644
+--- a/src/platform/virtualhid_input.cpp
++++ b/src/platform/virtualhid_input.cpp
+@@ -1,3 +1,4 @@
++#include <atomic>
+ /**
+  * @file src/platform/virtualhid_input.cpp
+  * @brief Definitions for libvirtualhid-backed input helpers.
+@@ -28,6 +29,10 @@
+ 
+ using namespace std::literals;
+ 
++namespace ardenlink {
++  extern std::atomic<bool> crop_active;
++}
++
+ namespace platf::virtualhid {
+   /**
+    * @brief Runtime state for one virtual gamepad.
+@@ -143,7 +148,8 @@ namespace platf::virtualhid {
+         .height = touch_port.height,
+       };
+ 
+-      if (touch_port.logical_width <= 0 || touch_port.logical_height <= 0) {
++      if (touch_port.logical_width <= 0 || touch_port.logical_height <= 0 || ardenlink::crop_active) {
++        // ARDENLINK : en mode tuiles, coordonnees deja ramenees au bureau entier
+         return {desktop, desktop};
+       }
+ 

@@ -243,10 +243,21 @@ index d89bb1d..fe39d04 100644
 +    LiSendKeyboardEvent2(vkCtrl, KEY_ACTION_UP, 0, 0);
 +}
 diff --git a/app/streaming/input/mouse.cpp b/app/streaming/input/mouse.cpp
-index c5bd1fd..191592f 100644
+index c5bd1fd..86c16f8 100644
 --- a/app/streaming/input/mouse.cpp
 +++ b/app/streaming/input/mouse.cpp
-@@ -157,12 +157,40 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+@@ -139,6 +139,10 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+ 
+         mouseInVideoRegion = isMouseInVideoRegion(x, y, windowWidth, windowHeight);
+ 
++        // ARDENLINK : position non bornee (mode tuiles : glisser vers l'autre moitie)
++        const int rawX = x - dst.x;
++        const int rawY = y - dst.y;
++
+         // Clamp motion to the video region
+         x = qMin(qMax(x - dst.x, 0), dst.w);
+         y = qMin(qMax(y - dst.y, 0), dst.h);
+@@ -157,12 +161,39 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
                  m_PendingMouseButtonsAllUpOnVideoRegionLeave = false;
              }
          }
@@ -264,10 +275,9 @@ index c5bd1fd..191592f 100644
 +            else if (held != 0 && (xrel != 0 || yrel != 0)) {
 +                // Glisser (deplacement de fenetre, selection) commence dans cette moitie et
 +                // continue dans l'autre : la souris reste a cette fenetre tant que le bouton
-+                // est enfonce, et une position absolue serait bloquee a son bord. On envoie
-+                // le deplacement relatif, qui fait traverser la jonction au curseur de l'hote ;
-+                // l'autre moitie reprend la main au prochain mouvement apres le relachement.
-+                LiSendMouseMoveEvent((short)xrel, (short)yrel);
++                // est enfonce. On envoie la position hors de la zone (le moteur ARDENLINK de
++                // l'hote l'accepte sur tout le bureau) : le curseur de l'hote suit exactement.
++                LiSendMousePositionEvent((short)qBound(-32768, rawX, 32767), (short)qBound(-32768, rawY, 32767), dst.w, dst.h);
 +            }
 +        }
 +        else if (mouseInVideoRegion || m_MouseWasInVideoRegion || m_PendingMouseButtonsAllUpOnVideoRegionLeave) {
