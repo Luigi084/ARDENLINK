@@ -428,8 +428,11 @@ void PairingApprover::closeRunningApp(std::function<void()> done)
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setTransferTimeout(5000);
     QNetworkReply *reply = m_nam.post(req, QByteArrayLiteral("{}"));
-    connect(reply, &QNetworkReply::finished, this, [reply, done]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, done]() {
         reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError)
+            log::warn(QStringLiteral("Moteur (port %1) : fermeture de la session impossible : %2")
+                          .arg(m_apiPort).arg(reply->errorString()));
         done();
     });
 }

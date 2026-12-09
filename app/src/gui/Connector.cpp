@@ -100,7 +100,13 @@ void Connector::start()
 
     // Mode tuiles : écran plus large que ce que l'encodeur de l'hôte sait faire (Vega : 4096),
     // hôte sans AV1 mais avec un 2e moteur -> deux moitiés côte à côte, une par moteur.
-    m_targets = {{m_address, 1}};
+    // Toujours avec le port : l'affichage reconnaît un PC à son adresse seule, et les deux moteurs
+    // du même PC partagent cette adresse (le 1er pouvait être confondu avec le 2e).
+    auto withPort = [](const QString &a, int port) {
+        return QHostAddress(a).protocol() == QAbstractSocket::IPv6Protocol ? QStringLiteral("[%1]:%2").arg(a).arg(port)
+                                                                            : QStringLiteral("%1:%2").arg(a).arg(port);
+    };
+    m_targets = {{withPort(m_address, 47989), 1}};
     const QStringList wh = clientResolution().split(QLatin1Char('x'));
     const int w = wh.value(0).toInt(), h = wh.value(1).toInt();
     bool hostHasAv1 = false;
@@ -111,9 +117,7 @@ void Connector::start()
     if (w > 4096 && h > 0 && !hostHasAv1 && tilePort > 0 && tilesAllowed) {
         m_tiles = true;
         m_tileScreen = QSize(w, h);
-        const QString a2 = QHostAddress(m_address).protocol() == QAbstractSocket::IPv6Protocol
-                               ? QStringLiteral("[%1]:%2").arg(m_address).arg(tilePort)
-                               : QStringLiteral("%1:%2").arg(m_address).arg(tilePort);
+        const QString a2 = withPort(m_address, tilePort);
         m_targets << Target{a2, 2};
         log::info(QStringLiteral("Mode tuiles : %1x%2 en deux moitiés (2e moteur %3)").arg(w).arg(h).arg(a2));
     }
@@ -300,7 +304,7 @@ void Connector::launch()
     env.insert(QStringLiteral("ARDENLINK_HOTKEYS"), hotkeySpec());
     p.setProcessEnvironment(env);
     p.setProgram(streamBinary());
-    p.setArguments(streamArgs(m_address, res, false));
+    p.setArguments(streamArgs(m_targets.first().address, res, false));
     if (!p.startDetached()) {
         fail(QStringLiteral("Impossible d'ouvrir l'affichage de %1.").arg(m_hostName));
         return;

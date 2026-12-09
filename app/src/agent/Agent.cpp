@@ -191,15 +191,20 @@ void Agent::onSignal(const QJsonObject &msg)
         // Mode tuiles : ecran de l'hote a la definition du client, coupe en deux zones de capture
         const int w = payload.value(QStringLiteral("width")).toInt();
         const int h = payload.value(QStringLiteral("height")).toInt();
-        QString out;
-        bool ok = false;
-        if (w >= 640 && w <= 16384 && h >= 480 && h <= 8640 && !m_cfg.desktopUser.isEmpty()) {
-            ok = streaming::runInSession(m_cfg.desktopUser, {streaming::modeScript(), QStringLiteral("--tiles"),
-                                         QString::number(w), QString::number(h)}, &out, 30000) == 0;
-        }
-        log::info(QStringLiteral("Mode tuiles %1x%2 : %3").arg(w).arg(h).arg(ok ? QStringLiteral("pret") : out.trimmed().right(300)));
-        m_sig->signal(from, session, {{QStringLiteral("kind"), QStringLiteral("layout_ready")}, {QStringLiteral("ok"), ok},
-                                      {QStringLiteral("message"), ok ? QString() : out.trimmed().right(300)}});
+        // les deux moteurs repartent d'une session neuve juste avant le lancement des deux moitiés
+        m_pairing->closeRunningApp([this, from, session, w, h]() {
+            m_pairing2->closeRunningApp([this, from, session, w, h]() {
+                QString out;
+                bool ok = false;
+                if (w >= 640 && w <= 16384 && h >= 480 && h <= 8640 && !m_cfg.desktopUser.isEmpty()) {
+                    ok = streaming::runInSession(m_cfg.desktopUser, {streaming::modeScript(), QStringLiteral("--tiles"),
+                                                 QString::number(w), QString::number(h)}, &out, 30000) == 0;
+                }
+                log::info(QStringLiteral("Mode tuiles %1x%2 : %3").arg(w).arg(h).arg(ok ? QStringLiteral("pret") : out.trimmed().right(300)));
+                m_sig->signal(from, session, {{QStringLiteral("kind"), QStringLiteral("layout_ready")}, {QStringLiteral("ok"), ok},
+                                              {QStringLiteral("message"), ok ? QString() : out.trimmed().right(300)}});
+            });
+        });
         return;
     }
     log::info(QStringLiteral("Signal recu : %1").arg(kind));
