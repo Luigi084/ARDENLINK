@@ -199,31 +199,38 @@ static int cmdInstall(const QString &cfgPath)
         return 1;
     }
 
-    // Service systemd pointant sur CE binaire (quel que soit le dossier d'installation).
+    // Service systemd. Si le paquet installe deja son service (/usr/lib/systemd/system), on l'utilise tel quel :
+    // un service propre dans /etc pointant sur un binaire qui peut disparaitre (compilation locale) est a eviter.
     const QString unitPath = QStringLiteral("/etc/systemd/system/ardenlinkd.service");
-    QFile unit(unitPath);
-    if (!unit.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        console::print(QStringLiteral("Ecriture impossible de %1").arg(unitPath));
-        return 1;
+    const bool packaged = QFile::exists(QStringLiteral("/usr/lib/systemd/system/ardenlinkd.service")) ||
+                          QFile::exists(QStringLiteral("/usr/local/lib/systemd/system/ardenlinkd.service"));
+    if (packaged) {
+        QFile::remove(unitPath);   // ancien service ecrit par une version precedente
+    } else {
+        QFile unit(unitPath);
+        if (!unit.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            console::print(QStringLiteral("Ecriture impossible de %1").arg(unitPath));
+            return 1;
+        }
+        QTextStream u(&unit);
+        u << "[Unit]\n"
+             "Description=ARDENLINK - agent hote (Luigi Laplace)\n"
+             "After=network-online.target\n"
+             "Wants=network-online.target\n\n"
+             "[Service]\n"
+             "Type=simple\n"
+             "ExecStart=" << QCoreApplication::applicationFilePath() << " run\n"
+             "Restart=always\n"
+             "RestartSec=5\n"
+             "NoNewPrivileges=true\n"
+             "PrivateTmp=true\n"
+             "ProtectHome=true\n"
+             "ProtectSystem=full\n\n"
+             "[Install]\n"
+             "WantedBy=multi-user.target\n";
+        u.flush();
+        unit.close();
     }
-    QTextStream u(&unit);
-    u << "[Unit]\n"
-         "Description=ARDENLINK - agent hote (Luigi Laplace)\n"
-         "After=network-online.target\n"
-         "Wants=network-online.target\n\n"
-         "[Service]\n"
-         "Type=simple\n"
-         "ExecStart=" << QCoreApplication::applicationFilePath() << " run\n"
-         "Restart=always\n"
-         "RestartSec=5\n"
-         "NoNewPrivileges=true\n"
-         "PrivateTmp=true\n"
-         "ProtectHome=true\n"
-         "ProtectSystem=full\n\n"
-         "[Install]\n"
-         "WantedBy=multi-user.target\n";
-    u.flush();
-    unit.close();
 
     systemctl({QStringLiteral("daemon-reload")});
     if (systemctl({QStringLiteral("enable"), QStringLiteral("ardenlinkd")}) != 0 ||

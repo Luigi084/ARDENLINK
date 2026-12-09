@@ -13,6 +13,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
@@ -181,24 +182,41 @@ void MainWindow::onMessage(const QJsonObject &msg)
     } else if (type == QLatin1String("signal")) {
         const QString session = msg.value(QStringLiteral("session")).toString();
         const QJsonObject p = msg.value(QStringLiteral("payload")).toObject();
-        if (p.value(QStringLiteral("kind")).toString() == QLatin1String("host_offer")) {
+        const QString kind = p.value(QStringLiteral("kind")).toString();
+        if (kind == QLatin1String("host_offer") && m_pending.contains(session)) {
             const QString devId = m_pending.take(session);
             const QString name = m_devices.value(devId).value(QStringLiteral("name")).toString();
-            QStringList addrs;
-            for (const auto &a : p.value(QStringLiteral("addresses")).toArray())
-                addrs << a.toString();
-            const bool engine = p.value(QStringLiteral("streaming")).toBool();
-            QMessageBox::information(this, QStringLiteral("ARDENLINK"),
-                QStringLiteral("<b>%1</b> a répondu à la demande de connexion.<br><br>"
-                               "Adresses directes : %2<br>Moteur de streaming : %3<br><br>"
-                               "<i>L'affichage du PC distant arrive avec le moteur de streaming (prochaine étape).</i>")
-                    .arg(name.toHtmlEscaped(), addrs.join(QStringLiteral(", ")).toHtmlEscaped(),
-                         engine ? QStringLiteral("prêt") : QStringLiteral("pas encore installé")));
+            auto *c = new Connector(m_sig.get(), msg.value(QStringLiteral("from")).toString(), session, name, p, this);
+            m_connectors.insert(session, c);
+            connect(c, &Connector::status, this, [this](const QString &t) {
+                if (m_progress)
+                    m_progress->setLabelText(t);
+            });
+            connect(c, &Connector::finished, this, [this, c, session](bool ok, const QString &message) {
+                m_connectors.remove(session);
+                c->deleteLater();
+                if (m_progress) {
+                    m_progress->hide();
+                    m_progress->deleteLater();
+                    m_progress = nullptr;
+                }
+                if (!ok)
+                    QMessageBox::warning(this, QStringLiteral("ARDENLINK"), message);
+            });
+            c->start();
+        } else if (Connector *c = m_connectors.value(session)) {
+            c->onSignal(p);
         }
     } else if (type == QLatin1String("error")) {
         const QString code = msg.value(QStringLiteral("code")).toString();
-        if (code == QLatin1String("offline") || code == QLatin1String("not_found"))
+        if (code == QLatin1String("offline") || code == QLatin1String("not_found")) {
+            if (m_progress) {
+                m_progress->hide();
+                m_progress->deleteLater();
+                m_progress = nullptr;
+            }
             QMessageBox::warning(this, QStringLiteral("ARDENLINK"), msg.value(QStringLiteral("message")).toString());
+        }
     }
 }
 
@@ -350,8 +368,24 @@ QFrame *MainWindow::makeCard(const QJsonObject &dev)
 
 void MainWindow::connectTo(const QString &deviceId)
 {
-    if (!m_sig->isReady())
+    if (!m_sig->isReady() || m_progress)
         return;
+    const QString name = m_devices.value(deviceId).value(QStringLiteral("name")).toString();
+    m_progress = new QProgressDialog(QStringLiteral("Connexion à %1…").arg(name), QStringLiteral("Annuler"), 0, 0, this);
+    m_progress->setWindowTitle(QStringLiteral("ARDENLINK"));
+    m_progress->setMinimumDuration(0);
+    m_progress->setMinimumWidth(420);
+    connect(m_progress, &QProgressDialog::canceled, this, [this] {
+        for (Connector *c : std::as_const(m_connectors))
+            c->deleteLater();
+        m_connectors.clear();
+        m_pending.clear();
+        if (m_progress) {
+            m_progress->deleteLater();
+            m_progress = nullptr;
+        }
+    });
+    m_progress->show();
     // la réponse connect_pending porte l'identifiant de session ; on l'associe au PC via "ref"
     static int ref = 0;
     const int r = ++ref;

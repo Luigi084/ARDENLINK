@@ -3,6 +3,7 @@
 
 #include "Api.h"
 #include "Config.h"
+#include "Connector.h"
 #include "HostSetup.h"
 #include "Signaling.h"
 
@@ -14,6 +15,7 @@
 class QLabel;
 class QVBoxLayout;
 class QFrame;
+class QProgressDialog;
 
 namespace ardenlink {
 
@@ -57,6 +59,8 @@ private:
 
     QHash<QString, QJsonObject> m_devices;   // id -> PC
     QHash<QString, QString> m_pending;       // session -> id du PC (connexions en cours)
+    QHash<QString, Connector *> m_connectors; // session -> connexion en cours
+    QProgressDialog *m_progress = nullptr;
     QVBoxLayout *m_list = nullptr;
     QLabel *m_status = nullptr;
     QLabel *m_empty = nullptr;

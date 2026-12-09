@@ -1,5 +1,12 @@
 # Historique des versions d'ARDENLINK
 
+## 0.4.0 — 9 décembre 2026
+- **Affichage du PC distant** : « Se connecter » ouvre le bureau du PC en plein écran (réseau local pour l'instant).
+- Première connexion : appairage automatique en une seconde, sans code à saisir ; ensuite connexion directe.
+- Tes raccourcis ARDENLINK pendant la session : Ctrl+Alt+à pour quitter, Ctrl+Alt+Fin pour envoyer Ctrl+Alt+Suppr, etc. Ils ne sont jamais transmis au PC distant.
+- Réglages du client appliqués : résolution (jusqu'au 5120x1440), images par seconde, codec, décodeur, plein écran ou fenêtre, débit, statistiques.
+- Le service de l'hôte utilise toujours celui du paquet (corrige un hôte resté hors ligne après le passage au paquet).
+
 ## 0.3.0 — 9 décembre 2026
 - Moteur de streaming côté hôte : Réglages → Hôte → « Installer le moteur de streaming » installe et configure Sunshine tout seul (dépôt officiel LizardByte, capture d'écran directe, pare-feu, identifiants aléatoires). Fait automatiquement quand on héberge un nouveau PC.
 - Appairage automatique : le PIN est échangé par le serveur de comptes et validé par l'agent, sans rien saisir.

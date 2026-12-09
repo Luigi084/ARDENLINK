@@ -1,0 +1,196 @@
+diff --git a/app/main.cpp b/app/main.cpp
+index a88f904..adb0285 100644
+--- a/app/main.cpp
++++ b/app/main.cpp
+@@ -463,9 +463,10 @@ int main(int argc, char *argv[])
+     // Set these here to allow us to use the default QSettings constructor.
+     // These also ensure that our cache directory is named correctly. As such,
+     // it is critical that these be called before Path::initialize().
+-    QCoreApplication::setOrganizationName("Moonlight Game Streaming Project");
+-    QCoreApplication::setOrganizationDomain("moonlight-stream.com");
+-    QCoreApplication::setApplicationName("Moonlight");
++    // ARDENLINK : reglages et appairages separes de Moonlight
++    QCoreApplication::setOrganizationName("ARDENLINK");
++    QCoreApplication::setOrganizationDomain("link.hpm-reprogrammation.com");
++    QCoreApplication::setApplicationName("ardenlink-stream");
+ 
+     if (QFile(QDir::currentPath() + "/portable.dat").exists()) {
+         QSettings::setDefaultFormat(QSettings::IniFormat);
+diff --git a/app/streaming/input/input.cpp b/app/streaming/input/input.cpp
+index a659d2e..e50e51a 100644
+--- a/app/streaming/input/input.cpp
++++ b/app/streaming/input/input.cpp
+@@ -133,6 +133,8 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
+     m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].scanCode = SDL_SCANCODE_K;
+     m_SpecialKeyCombos[KeyComboToggleKeyboardGrab].enabled = WMUtils::isRunningDesktopEnvironment();
+ 
++    loadArdenlinkHotkeys();
++
+     m_OldIgnoreDevices = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES);
+     m_OldIgnoreDevicesExcept = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT);
+ 
+@@ -426,3 +428,45 @@ void SdlInputHandler::handleTouchFingerEvent(SDL_TouchFingerEvent* event)
+         handleRelativeFingerEvent(event);
+     }
+ }
++
++// ARDENLINK : "action=mods:keycode:scancode;..." (mods : c=Ctrl a=Alt s=Maj g=Windows/Cmd)
++void SdlInputHandler::loadArdenlinkHotkeys()
++{
++    const QString spec = qEnvironmentVariable("ARDENLINK_HOTKEYS");
++    if (spec.isEmpty()) {
++        return;
++    }
++    const QHash<QString, int> actions {
++        {"disconnect", KeyComboQuit},
++        {"window_mode", KeyComboToggleFullScreen},
++        {"detach_mouse", KeyComboUngrabInput},
++        {"menu", KeyComboToggleStatsOverlay},
++        {"immersive", KeyComboToggleKeyboardGrab},
++        {"send_cad", ArdenlinkSendCad},
++        {"ignore", ArdenlinkIgnore},
++    };
++    for (const QString& entry : spec.split(';', Qt::SkipEmptyParts)) {
++        const QStringList kv = entry.split('=');
++        if (kv.size() != 2 || !actions.contains(kv[0])) {
++            continue;
++        }
++        const QStringList f = kv[1].split(':');
++        if (f.size() != 3) {
++            continue;
++        }
++        ArdenlinkCombo c;
++        c.action = actions.value(kv[0]);
++        c.mods = 0;
++        if (f[0].contains('c')) c.mods |= KMOD_CTRL;
++        if (f[0].contains('a')) c.mods |= KMOD_ALT;
++        if (f[0].contains('s')) c.mods |= KMOD_SHIFT;
++        if (f[0].contains('g')) c.mods |= KMOD_GUI;
++        c.keyCode = (SDL_Keycode)f[1].toInt();
++        c.scanCode = (SDL_Scancode)f[2].toInt();
++        if (c.keyCode == 0 && c.scanCode == 0) {
++            continue;
++        }
++        m_ArdenlinkCombos.append(c);
++    }
++    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "ARDENLINK : %d raccourcis charges", (int)m_ArdenlinkCombos.size());
++}
+diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
+index 5a7b5f9..f55c587 100644
+--- a/app/streaming/input/input.h
++++ b/app/streaming/input/input.h
+@@ -237,6 +237,22 @@ private:
+         bool enabled;
+     } m_SpecialKeyCombos[KeyComboMax];
+ 
++    // ARDENLINK : raccourcis configurables, transmis par l'appli ARDENLINK
++    // (variable d'environnement ARDENLINK_HOTKEYS). Ils passent avant les combinaisons Ctrl+Alt+Maj de Moonlight
++    // et ne sont jamais transmis a l'hote.
++    enum { ArdenlinkIgnore = -1, ArdenlinkSendCad = 100 };
++    struct ArdenlinkCombo {
++        int action;               // KeyCombo, ArdenlinkIgnore ou ArdenlinkSendCad
++        Uint16 mods;              // KMOD_CTRL | KMOD_ALT | KMOD_SHIFT | KMOD_GUI
++        SDL_Keycode keyCode;
++        SDL_Scancode scanCode;
++    };
++    QVector<ArdenlinkCombo> m_ArdenlinkCombos;
++    QSet<int> m_ArdenlinkSwallowed;
++    void loadArdenlinkHotkeys();
++    bool handleArdenlinkCombo(SDL_KeyboardEvent* event);
++    void sendCtrlAltDel();
++
+     SDL_TouchFingerEvent m_LastTouchDownEvent;
+     SDL_TouchFingerEvent m_LastTouchUpEvent;
+     SDL_TimerID m_LongPressTimer;
+diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
+index d89bb1d..120c48b 100644
+--- a/app/streaming/input/keyboard.cpp
++++ b/app/streaming/input/keyboard.cpp
+@@ -192,6 +192,11 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
+     char flags;
+     bool shouldNotConvertToScanCodeOnServer = false;
+ 
++    // ARDENLINK : raccourcis configurables (avant tout envoi a l'hote)
++    if (handleArdenlinkCombo(event)) {
++        return;
++    }
++
+     if (event->repeat) {
+         // Ignore repeat key down events
+         SDL_assert(event->state == SDL_PRESSED);
+@@ -540,3 +545,62 @@ void SdlInputHandler::raiseAllKeys()
+ 
+     m_KeysDown.clear();
+ }
++
++// ARDENLINK
++static Uint16 normalizedMods(Uint16 mod)
++{
++    Uint16 out = 0;
++    if (mod & KMOD_CTRL) out |= KMOD_CTRL;
++    if (mod & KMOD_ALT) out |= KMOD_ALT;
++    if (mod & KMOD_SHIFT) out |= KMOD_SHIFT;
++    if (mod & KMOD_GUI) out |= KMOD_GUI;
++    return out;
++}
++
++bool SdlInputHandler::handleArdenlinkCombo(SDL_KeyboardEvent* event)
++{
++    if (m_ArdenlinkCombos.isEmpty()) {
++        return false;
++    }
++    // relachement d'une touche de raccourci : jamais transmis non plus
++    if (event->state == SDL_RELEASED) {
++        return m_ArdenlinkSwallowed.remove(event->keysym.scancode);
++    }
++    if (event->repeat && m_ArdenlinkSwallowed.contains(event->keysym.scancode)) {
++        return true;
++    }
++    const Uint16 mods = normalizedMods(event->keysym.mod);
++    for (const ArdenlinkCombo& c : std::as_const(m_ArdenlinkCombos)) {
++        if (c.mods != mods) {
++            continue;
++        }
++        // d'abord la touche telle qu'imprimee (disposition du clavier), puis la touche physique
++        const bool hit = (c.keyCode != 0 && event->keysym.sym == c.keyCode) ||
++                         (c.scanCode != 0 && event->keysym.scancode == c.scanCode);
++        if (!hit) {
++            continue;
++        }
++        m_ArdenlinkSwallowed.insert(event->keysym.scancode);
++        if (c.action == ArdenlinkSendCad) {
++            sendCtrlAltDel();
++        }
++        else if (c.action >= 0 && c.action < KeyComboMax) {
++            performSpecialKeyCombo((KeyCombo)c.action);
++        }
++        return true;
++    }
++    return false;
++}
++
++void SdlInputHandler::sendCtrlAltDel()
++{
++    // codes de touche virtuels Windows, comme le reste de Moonlight
++    const short vkCtrl = 0x11 | 0x8000, vkAlt = 0x12 | 0x8000, vkDel = 0x2E | 0x8000;
++    const char mods = MODIFIER_CTRL | MODIFIER_ALT;
++    LiSendKeyboardEvent2(vkCtrl, KEY_ACTION_DOWN, MODIFIER_CTRL, 0);
++    LiSendKeyboardEvent2(vkAlt, KEY_ACTION_DOWN, mods, 0);
++    LiSendKeyboardEvent2(vkDel, KEY_ACTION_DOWN, mods, 0);
++    LiSendKeyboardEvent2(vkDel, KEY_ACTION_UP, mods, 0);
++    LiSendKeyboardEvent2(vkAlt, KEY_ACTION_UP, MODIFIER_CTRL, 0);
++    LiSendKeyboardEvent2(vkCtrl, KEY_ACTION_UP, 0, 0);
++}
+diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
+index 33d6163..74b9c49 100644
+--- a/app/streaming/session.cpp
++++ b/app/streaming/session.cpp
+@@ -1875,7 +1875,7 @@ void Session::exec()
+ #ifdef Q_OS_DARWIN
+     std::string windowName = QString(m_Computer->name).toStdString();
+ #else
+-    std::string windowName = QString(m_Computer->name + " - Moonlight").toStdString();
++    std::string windowName = QString(m_Computer->name + " - ARDENLINK").toStdString();
+ #endif
+ 
+     m_Window = SDL_CreateWindow(windowName.c_str(),

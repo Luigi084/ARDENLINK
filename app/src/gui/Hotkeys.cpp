@@ -131,3 +131,61 @@ QStringList Hotkeys::conflicts() const
 }
 
 } // namespace ardenlink
+
+namespace ardenlink {
+
+// Code de touche SDL2 (SDL_Keycode) correspondant a une touche Qt.
+// Touches imprimables : le caractere en minuscule (« à » = 0xE0), comme SDL.
+// Autres : SDL_SCANCODE_TO_KEYCODE(scancode) = scancode | 0x40000000.
+static void sdlCodes(int qtKey, int *keycode, int *scancode)
+{
+    *keycode = 0;
+    *scancode = 0;
+    struct Special { int qt; int sdlScan; };
+    static const Special table[] = {
+        {Qt::Key_F1, 58}, {Qt::Key_F2, 59}, {Qt::Key_F3, 60}, {Qt::Key_F4, 61}, {Qt::Key_F5, 62},
+        {Qt::Key_F6, 63}, {Qt::Key_F7, 64}, {Qt::Key_F8, 65}, {Qt::Key_F9, 66}, {Qt::Key_F10, 67},
+        {Qt::Key_F11, 68}, {Qt::Key_F12, 69}, {Qt::Key_Print, 70}, {Qt::Key_ScrollLock, 71},
+        {Qt::Key_Pause, 72}, {Qt::Key_Insert, 73}, {Qt::Key_Home, 74}, {Qt::Key_PageUp, 75},
+        {Qt::Key_Delete, 76}, {Qt::Key_End, 77}, {Qt::Key_PageDown, 78}, {Qt::Key_Right, 79},
+        {Qt::Key_Left, 80}, {Qt::Key_Down, 81}, {Qt::Key_Up, 82},
+    };
+    for (const auto &t : table)
+        if (t.qt == qtKey) {
+            *scancode = t.sdlScan;
+            *keycode = t.sdlScan | 0x40000000;
+            return;
+        }
+    switch (qtKey) {
+    case Qt::Key_Return: case Qt::Key_Enter: *keycode = '\r'; *scancode = 40; return;
+    case Qt::Key_Escape: *keycode = 27; *scancode = 41; return;
+    case Qt::Key_Backspace: *keycode = 8; *scancode = 42; return;
+    case Qt::Key_Tab: *keycode = 9; *scancode = 43; return;
+    case Qt::Key_Space: *keycode = ' '; *scancode = 44; return;
+    default: break;
+    }
+    if (qtKey > 0 && qtKey < 0x01000000)
+        *keycode = int(QChar(char32_t(qtKey)).toLower().unicode());
+}
+
+QString Hotkeys::toStreamSpec() const
+{
+    QStringList parts;
+    for (const auto &a : m_actions) {
+        if (a.value.isEmpty())
+            continue;
+        QString mods;
+        if (a.value.mods & Qt::ControlModifier) mods += QLatin1Char('c');
+        if (a.value.mods & Qt::AltModifier) mods += QLatin1Char('a');
+        if (a.value.mods & Qt::ShiftModifier) mods += QLatin1Char('s');
+        if (a.value.mods & Qt::MetaModifier) mods += QLatin1Char('g');
+        int kc = 0, sc = 0;
+        sdlCodes(a.value.key, &kc, &sc);
+        if (kc == 0 && sc == 0)
+            continue;
+        parts << QStringLiteral("%1=%2:%3:%4").arg(a.id, mods).arg(kc).arg(sc);
+    }
+    return parts.join(QLatin1Char(';'));
+}
+
+} // namespace ardenlink

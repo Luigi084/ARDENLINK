@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(ARDENLINK VERSION 0.3.0 LANGUAGES CXX
+project(ARDENLINK VERSION 0.4.0 LANGUAGES CXX
         DESCRIPTION "ARDENLINK - acces a distance a faible latence entre ses PC (Luigi Laplace)")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -57,11 +57,18 @@ add_executable(ardenlink WIN32 MACOSX_BUNDLE
     src/gui/HostSetup.h      src/gui/HostSetup.cpp
     src/gui/Autostart.h      src/gui/Autostart.cpp
     src/gui/Updater.h        src/gui/Updater.cpp
+    src/gui/Connector.h      src/gui/Connector.cpp
 )
 target_link_libraries(ardenlink PRIVATE ardenlink_core Qt6::Widgets)
 
 include(GNUInstallDirs)
 install(TARGETS ardenlinkd ardenlink RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)
+
+# affichage du PC distant (Moonlight-qt adapte), compile par stream/build.sh
+set(ARDENLINK_STREAM_BINARY "" CACHE FILEPATH "Chemin de ardenlink-stream a inclure dans le paquet")
+if(ARDENLINK_STREAM_BINARY)
+    install(PROGRAMS ${ARDENLINK_STREAM_BINARY} DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME ardenlink-stream)
+endif()
 if(UNIX AND NOT APPLE)
     # le service pointe sur le binaire installe (/usr/bin pour le RPM, /usr/local/bin en compilation locale)
     configure_file(deploy/ardenlinkd.service.in ${CMAKE_CURRENT_BINARY_DIR}/ardenlinkd.service @ONLY)
@@ -82,7 +89,7 @@ set(CPACK_RPM_PACKAGE_URL "https://github.com/Luigi084/ARDENLINK")
 set(CPACK_RPM_PACKAGE_GROUP "Applications/Internet")
 set(CPACK_RPM_PACKAGE_RELEASE "1")
 set(CPACK_RPM_FILE_NAME "ardenlink-${PROJECT_VERSION}-1.x86_64.rpm")
-set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtbase-gui >= 6.4, qt6-qtwebsockets >= 6.4, qt6-qttranslations, polkit, pciutils, libva-utils")
+set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtbase-gui >= 6.4, qt6-qtwebsockets >= 6.4, qt6-qttranslations, qt6-qtdeclarative, qt6-qtsvg, polkit, pciutils, libva-utils")
 set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE "${CMAKE_CURRENT_SOURCE_DIR}/deploy/rpm-post.sh")
 set(CPACK_RPM_PRE_UNINSTALL_SCRIPT_FILE "${CMAKE_CURRENT_SOURCE_DIR}/deploy/rpm-preun.sh")
 set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION

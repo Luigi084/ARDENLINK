@@ -10,7 +10,7 @@ Accès à distance à faible latence entre tes PC, comme Parsec, mais aussi **so
 - **Service en arrière-plan** : un PC hôte est joignable dès le démarrage, même sans session ouverte.
 - **Windows, Linux (Fedora KDE en priorité), macOS, Android.**
 
-> État : en développement. Serveur de comptes, agent hôte `ardenlinkd` et interface `ardenlink` (compte, liste des PC en temps réel, hébergement en un clic, barre des tâches, raccourcis) fonctionnent. Prochaine étape : moteur de streaming et tunnel pair à pair.
+> État : en développement. Compte, liste des PC en temps réel, hébergement en un clic, mises à jour automatiques et **affichage du PC distant en réseau local** (appairage automatique, tes raccourcis) fonctionnent sous Linux. Prochaines étapes : connexion depuis l'extérieur, installeur Windows, invitations et partage de PC.
 
 ## Aperçu
 
@@ -31,6 +31,9 @@ sudo dnf install ./ardenlink-*.x86_64.rpm
 ```
 
 Les mises à jour sont ensuite proposées par l'appli elle-même.
+
+Pour **afficher** un PC depuis Fedora, le décodage H.264 / HEVC demande la version complète de FFmpeg (RPM Fusion) :
+`sudo dnf swap -y ffmpeg-free ffmpeg --allowerasing` (ou `sudo dnf install -y libavcodec-freeworld`).
 
 **Windows, macOS, Android** : à venir.
 

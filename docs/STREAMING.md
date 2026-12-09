@@ -2,7 +2,8 @@
 
 ## Choix (décembre 2026)
 
-- **Hôte** : [Sunshine](https://github.com/LizardByte/Sunshine) (GPLv3), installé et piloté par l'agent `ardenlinkd`.
+- **Hôte** : [Sunshine](https://github.com/LizardByte/Sunshine) (GPLv3), installé et piloté par l'agent `ardenlinkd`
+  (aujourd'hui depuis le COPR de LizardByte ; à terme compilé et inclus dans le paquet ARDENLINK).
   L'utilisateur ne voit jamais sa page web ni ses identifiants.
 - **Client** : `ardenlink-stream`, version modifiée de [Moonlight-qt](https://github.com/moonlight-stream/moonlight-qt) (GPLv3)
   sans son interface, lancée par l'appli ARDENLINK au clic sur « Se connecter ».
@@ -26,12 +27,14 @@
 
 Les PC d'un même compte se font ainsi confiance sans aucune saisie.
 
-## Côté client (en cours)
+## Côté client (fait, 0.4.0 ; réseau local)
 
 `ardenlink-stream` = Moonlight-qt + modifications ARDENLINK :
 - raccourcis ARDENLINK (Ctrl+Alt+à pour quitter, etc.) à la place des Ctrl+Alt+Maj+lettre codés en dur
   (`app/streaming/input/input.cpp`, `keyboard.cpp`) ;
 - nom de fenêtre / icône ARDENLINK ;
+- connexion depuis l'appli : `app/src/gui/Connector.cpp` (choix de l'adresse, `list` pour savoir si déjà appairé,
+  sinon `pair --pin` + `pair_request` à l'agent, puis `stream` avec les réglages et `ARDENLINK_HOTKEYS`) ;
 - plus tard : mode tuiles (5120x1440 sur les GPU limités à 4096 px), tunnel pair à pair.
 
 Lancement par l'appli :

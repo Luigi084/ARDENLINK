@@ -97,6 +97,10 @@ static QJsonObject detectEncoders()
 
 static QStringList detectAddresses()
 {
+    // adresses imposees (hote derriere un reseau particulier, tests) : ARDENLINK_ADVERTISE_ADDRESSES="a,b"
+    const QString forced = qEnvironmentVariable("ARDENLINK_ADVERTISE_ADDRESSES");
+    if (!forced.isEmpty())
+        return forced.split(QLatin1Char(','), Qt::SkipEmptyParts);
     QStringList out;
     for (const QNetworkInterface &itf : QNetworkInterface::allInterfaces()) {
         const auto flags = itf.flags();

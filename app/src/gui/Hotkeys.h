@@ -42,6 +42,9 @@ public:
     void resetDefaults();
     // Ids des actions dont le raccourci est utilise par plusieurs actions.
     QStringList conflicts() const;
+    // Format transmis a l'affichage (ardenlink-stream, variable ARDENLINK_HOTKEYS) :
+    // "action=mods:keycodeSDL:scancodeSDL;..."
+    QString toStreamSpec() const;
 
 private:
     QList<HotkeyAction> m_actions;

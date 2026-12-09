@@ -47,16 +47,25 @@ jobs:
     container: fedora:45
     steps:
       - name: Outils de compilation
-        run: dnf install -y git cmake ninja-build gcc-c++ rpm-build qt6-qtbase-devel qt6-qtwebsockets-devel
+        run: |
+          dnf install -y git cmake ninja-build gcc-c++ make rpm-build binutils \
+            qt6-qtbase-devel qt6-qtwebsockets-devel qt6-qtdeclarative-devel qt6-qtsvg-devel \
+            'pkgconfig(sdl2)' 'pkgconfig(SDL2_ttf)' 'pkgconfig(openssl)' 'pkgconfig(opus)' 'pkgconfig(expat)' \
+            'pkgconfig(libavcodec)' 'pkgconfig(libavutil)' 'pkgconfig(libswscale)' 'pkgconfig(libva)' \
+            'pkgconfig(vdpau)' 'pkgconfig(libdrm)' 'pkgconfig(wayland-client)' 'pkgconfig(x11)' 'pkgconfig(egl)'
       - uses: actions/checkout@v4
+      - name: Affichage du PC distant (ardenlink-stream)
+        run: stream/build.sh "$PWD/build-stream"
       - name: Compilation
         run: |
-          cmake -S app -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake -S app -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+                -DARDENLINK_STREAM_BINARY="$PWD/build-stream/ardenlink-stream"
           cmake --build build
       - name: Verification rapide
         run: |
           ./build/ardenlinkd --version
           QT_QPA_PLATFORM=offscreen ./build/ardenlink --version
+          test -x build-stream/ardenlink-stream
       - name: Paquet RPM
         run: cd build && cpack -G RPM
       - uses: actions/upload-artifact@v4
