@@ -1,0 +1,71 @@
+# ARDENLINK - moteur de streaming (Sunshine modifie) pour Fedora
+#
+# Recompile Sunshine (version du depot COPR lizardbyte/beta) avec les patches de sunshine/patches,
+# et le publie en pre-version GitHub « moteur-<version>-<revision> » (jamais proposee comme
+# mise a jour de l'appli : celle-ci ne regarde que la derniere version normale).
+# Se declenche quand sunshine/ change, ou a la main (onglet Actions).
+
+name: Moteur de streaming
+
+on:
+  push:
+    branches: [main]
+    paths: ['sunshine/**', '.github/workflows/moteur.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+  issues: write
+
+jobs:
+  fedora:
+    runs-on: ubuntu-latest
+    container: fedora:45
+    steps:
+      - name: Outils
+        run: dnf -y install git gh
+      - uses: actions/checkout@v4
+      - name: Compilation de Sunshine avec les modifications ARDENLINK
+        run: bash sunshine/build-rpm.sh "$GITHUB_WORKSPACE/dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moteur
+          path: dist/*.rpm
+      - name: Publication (pre-version)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          RPM=$(ls dist/Sunshine-*.rpm | head -1)
+          VER=$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$RPM" | sed 's/\.fc[0-9]*$//')
+          TAG="moteur-$VER"
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "$TAG deja publie (incrementer sunshine/REVISION pour republier)"
+            exit 0
+          fi
+          gh release create "$TAG" dist/*.rpm --repo "${{ github.repository }}" --prerelease \
+            --title "Moteur de streaming $VER" --target "$GITHUB_SHA" \
+            --notes "Sunshine $VER recompile avec les modifications ARDENLINK (zone de capture pour le mode tuiles). Installe et configure par ARDENLINK."
+
+  rapport:
+    needs: [fedora]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ticket avec le journal d'erreur
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          {
+            echo "Echec de la compilation du moteur, commit ${GITHUB_SHA::7}, run https://github.com/$REPO/actions/runs/$RUN"
+            for job in $(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '.jobs[] | select(.conclusion=="failure") | .id'); do
+              echo; echo "### job $job"; echo '```'
+              gh api "repos/$REPO/actions/jobs/$job/logs" | sed 's/^[0-9T:.-]*Z //' | grep -v '^\s*$' | tail -150
+              echo '```'
+            done
+          } > rapport.md
+          gh issue create --repo "$REPO" --title "CI moteur : echec ${GITHUB_SHA::7}" --body-file rapport.md

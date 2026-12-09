@@ -1,0 +1,44 @@
+diff --git a/src/platform/linux/kmsgrab.cpp b/src/platform/linux/kmsgrab.cpp
+index 4119755..61c00b4 100644
+--- a/src/platform/linux/kmsgrab.cpp
++++ b/src/platform/linux/kmsgrab.cpp
+@@ -7,6 +7,7 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <filesystem>
++#include <fstream>
+ #include <future>
+ #include <ranges>
+ #include <stdexcept>
+@@ -1178,6 +1179,31 @@ namespace platf {
+         offset_y = viewport.offset_y;
+         output_name = viewport.output_name;
+ 
++        // ARDENLINK : mode tuiles. Le fichier designe par ARDENLINK_CROP_FILE contient
++        // « x y largeur hauteur » (pixels de l'ecran) : seule cette zone est capturee et encodee,
++        // et la souris absolue est ramenee a cette zone. Fichier absent ou vide : ecran entier.
++        if (const char *crop_file = std::getenv("ARDENLINK_CROP_FILE"); crop_file && *crop_file) {
++          std::ifstream in {crop_file};
++          int cx = 0, cy = 0, cw = 0, ch = 0;
++          if (in >> cx >> cy >> cw >> ch) {
++            if (cx >= 0 && cy >= 0 && cw > 0 && ch > 0 && cx + cw <= width && cy + ch <= height) {
++              const double sx = logical_width > 0 ? (double) logical_width / width : 1.0;
++              const double sy = logical_height > 0 ? (double) logical_height / height : 1.0;
++              img_offset_x += cx;
++              img_offset_y += cy;
++              offset_x += (int) (cx * sx);
++              offset_y += (int) (cy * sy);
++              width = cw;
++              height = ch;
++              logical_width = (int) (cw * sx);
++              logical_height = (int) (ch * sy);
++              BOOST_LOG(info) << "ARDENLINK: capture limitee a "sv << cw << 'x' << ch << " +"sv << cx << '+' << cy;
++            } else {
++              BOOST_LOG(warning) << "ARDENLINK: zone de capture hors de l'ecran, ignoree: "sv << cx << ' ' << cy << ' ' << cw << ' ' << ch;
++            }
++          }
++        }
++
+         plane_id = plane->plane_id;
+         crtc_id = plane->crtc_id;
+         crtc_index = card.get_crtc_index_by_id(plane->crtc_id);
