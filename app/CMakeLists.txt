@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(ARDENLINK VERSION 0.4.0 LANGUAGES CXX
+project(ARDENLINK VERSION 0.5.0 LANGUAGES CXX
         DESCRIPTION "ARDENLINK - acces a distance a faible latence entre ses PC (Luigi Laplace)")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -60,6 +60,10 @@ add_executable(ardenlink WIN32 MACOSX_BUNDLE
     src/gui/Connector.h      src/gui/Connector.cpp
 )
 target_link_libraries(ardenlink PRIVATE ardenlink_core Qt6::Widgets)
+# icone de l'executable Windows (deploy/windows/ardenlink.ico, genere par make_icon.py)
+if(WIN32 AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/deploy/windows/ardenlink.ico)
+    target_sources(ardenlink PRIVATE deploy/windows/ardenlink.rc)
+endif()
 
 include(GNUInstallDirs)
 install(TARGETS ardenlinkd ardenlink RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)

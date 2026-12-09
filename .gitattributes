@@ -1,0 +1,5 @@
+# fins de ligne imposees, quel que soit le systeme
+*.patch -text
+*.sh    text eol=lf
+*.bat   text eol=crlf
+*.iss   text eol=crlf

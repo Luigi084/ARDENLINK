@@ -118,7 +118,13 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
         return false;
     }
 
-    // 6. Service utilisateur : demarre avec la session graphique
+    // 6. Pas d'icone Sunshine dans la barre des taches : ARDENLINK est la seule appli visible
+    run(QStringLiteral("runuser"), {QStringLiteral("-l"), desktopUser, QStringLiteral("-c"),
+        QStringLiteral("mkdir -p ~/.config/sunshine && touch ~/.config/sunshine/sunshine.conf && "
+                       "(grep -q '^system_tray' ~/.config/sunshine/sunshine.conf || "
+                       "echo 'system_tray = disabled' >> ~/.config/sunshine/sunshine.conf)")}, log, 30000);
+
+    // 7. Service utilisateur : demarre avec la session graphique
     const QString machine = desktopUser + QStringLiteral("@");
     run(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("-M"), machine, QStringLiteral("enable"),
                                       QString::fromLatin1(kSunshineUnit)}, log, 60000);

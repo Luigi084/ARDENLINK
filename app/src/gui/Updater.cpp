@@ -18,6 +18,14 @@
 #include <QStandardPaths>
 #include <QVersionNumber>
 
+#ifdef Q_OS_WIN
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#  include <shellapi.h>
+#endif
+
 namespace ardenlink {
 
 static constexpr int kPeriodMs = 6 * 3600 * 1000;
@@ -236,9 +244,12 @@ void Updater::runInstaller(const QString &file, const QString &version)
     QProcess::startDetached(QStringLiteral("sh"), {QStringLiteral("-c"), QStringLiteral("sleep 2; exec /usr/bin/ardenlink")});
     qApp->quit();
 #elif defined(Q_OS_WIN)
-    // installeur Inno Setup : silencieux, il ferme ARDENLINK, met à jour et le relance
-    if (!QProcess::startDetached(file, {QStringLiteral("/SILENT"), QStringLiteral("/SUPPRESSMSGBOXES"),
-                                        QStringLiteral("/NORESTART"), QStringLiteral("/RELAUNCH")})) {
+    // installeur Inno Setup : silencieux, il ferme ARDENLINK, met à jour et le relance.
+    // Il demande les droits administrateur : lancement par ShellExecute (fenêtre UAC), pas CreateProcess.
+    const std::wstring exe = QDir::toNativeSeparators(file).toStdWString();
+    const auto rc = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", exe.c_str(),
+        L"/SILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH", nullptr, SW_SHOWNORMAL));
+    if (rc <= 32) {
         QMessageBox::warning(m_parent, QStringLiteral("Mise à jour"),
                              QStringLiteral("Impossible de lancer l'installeur de la version %1.").arg(version));
         return;

@@ -9,6 +9,7 @@
 #include <QPainterPath>
 #include <QPalette>
 #include <QStyleFactory>
+#include <algorithm>
 
 namespace ardenlink::theme {
 

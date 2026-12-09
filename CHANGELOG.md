@@ -1,5 +1,9 @@
 # Historique des versions d'ARDENLINK
 
+## 0.5.0 — 9 décembre 2026
+- **ARDENLINK pour Windows** : installeur en français (ARDENLINK-0.5.0-setup.exe), affichage du PC distant inclus, lancement automatique réduit dans la barre des tâches, mises à jour automatiques.
+- L'icône de Sunshine n'apparaît plus dans la barre des tâches de l'hôte : ARDENLINK est la seule appli visible.
+
 ## 0.4.0 — 9 décembre 2026
 - **Affichage du PC distant** : « Se connecter » ouvre le bureau du PC en plein écran (réseau local pour l'instant).
 - Première connexion : appairage automatique en une seconde, sans code à saisir ; ensuite connexion directe.

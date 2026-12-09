@@ -35,7 +35,9 @@ Les mises à jour sont ensuite proposées par l'appli elle-même.
 Pour **afficher** un PC depuis Fedora, le décodage H.264 / HEVC demande la version complète de FFmpeg (RPM Fusion) :
 `sudo dnf swap -y ffmpeg-free ffmpeg --allowerasing` (ou `sudo dnf install -y libavcodec-freeworld`).
 
-**Windows, macOS, Android** : à venir.
+**Windows** : télécharge `ARDENLINK-…-setup.exe` de la [dernière version](https://github.com/Luigi084/ARDENLINK/releases/latest) et lance-le. L'appli se met ensuite à jour toute seule.
+
+**macOS, Android** : à venir.
 
 ## Organisation du dépôt
 
