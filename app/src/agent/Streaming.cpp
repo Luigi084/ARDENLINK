@@ -175,6 +175,22 @@ void PairingApprover::approve(const QString &pin, const QString &clientName, int
     poll(pin, clientName, QDateTime::currentMSecsSinceEpoch() + timeoutMs, std::move(done));
 }
 
+void PairingApprover::closeRunningApp(std::function<void()> done)
+{
+    if (m_user.isEmpty()) {
+        done();
+        return;
+    }
+    QNetworkRequest req = request(QStringLiteral("/api/apps/close"));
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    req.setTransferTimeout(5000);
+    QNetworkReply *reply = m_nam.post(req, QByteArrayLiteral("{}"));
+    connect(reply, &QNetworkReply::finished, this, [reply, done]() {
+        reply->deleteLater();
+        done();
+    });
+}
+
 void PairingApprover::poll(const QString &pin, const QString &clientName, qint64 deadline,
                            std::function<void(bool, const QString &)> done)
 {

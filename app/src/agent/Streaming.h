@@ -35,6 +35,10 @@ public:
     void approve(const QString &pin, const QString &clientName, int timeoutMs,
                  std::function<void(bool, const QString &)> done);
 
+    // Ferme la session restee ouverte (« Bureau ») : la connexion suivante la relance,
+    // ce qui reexecute les commandes de preparation (definition de l'ecran adaptee au client).
+    void closeRunningApp(std::function<void()> done);
+
 private:
     void poll(const QString &pin, const QString &clientName, qint64 deadline,
               std::function<void(bool, const QString &)> done);

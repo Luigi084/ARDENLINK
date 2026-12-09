@@ -97,7 +97,10 @@ void Agent::onConnectRequest(const QJsonObject &msg)
         {QStringLiteral("streaming_configured"), !m_cfg.streamUser.isEmpty()},
         {QStringLiteral("encoders"), m_info.encoders},
     };
-    m_sig->signal(from, session, offer);
+    // nouvelle session a chaque connexion : l'ecran de l'hote prend la definition du client
+    m_pairing->closeRunningApp([this, from, session, offer]() {
+        m_sig->signal(from, session, offer);
+    });
 }
 
 void Agent::onSignal(const QJsonObject &msg)

@@ -1,5 +1,8 @@
 # Historique des versions d'ARDENLINK
 
+## 0.5.2 — 9 décembre 2026
+- Hôte : chaque connexion ouvre une nouvelle session (la session restée ouverte est fermée), pour que l'écran de l'hôte reprenne la définition du client qui se connecte.
+
 ## 0.5.1 — 9 décembre 2026
 - Raccourci pour quitter (Ctrl+Alt+à) corrigé sous Windows avec un clavier AZERTY : les touches de la rangée des chiffres sont reconnues selon la disposition du clavier.
 - Écran 5120 x 1440 et hôte sans encodeur AV1 (ex. Vega 64) : la résolution est réduite automatiquement en gardant les proportions (3840 x 1080) au lieu d'afficher « Aucune vidéo reçue ».
