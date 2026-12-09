@@ -8,10 +8,10 @@ Type=simple
 ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/ardenlinkd run
 Restart=always
 RestartSec=5
-# Phase 1 : l'agent ne fait que du reseau et de la detection materielle.
+# L'agent pilote l'ecran de la session graphique (mode tuiles : /run/user, ~/.config) :
+# pas de ProtectHome.
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectHome=true
 ProtectSystem=full
 
 [Install]

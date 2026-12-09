@@ -296,9 +296,11 @@ void SettingsDialog::refreshHost()
 
     const bool showStream = s.supported && s.installed;
     m_streamState->setVisible(showStream);
-    m_streamButton->setVisible(showStream && !s.streaming);
+    // toujours proposé : réinstalle / met à jour le moteur (ex. mode tuiles ajouté par une nouvelle version)
+    m_streamButton->setVisible(showStream);
     m_streamButton->setEnabled(true);
-    m_streamButton->setText(QStringLiteral("Installer le moteur de streaming"));
+    m_streamButton->setText(s.streaming ? QStringLiteral("Mettre à jour le moteur")
+                                        : QStringLiteral("Installer le moteur de streaming"));
     m_streamState->setText(s.streaming
         ? QStringLiteral("<span style='color:#34D399'>●</span> Moteur de streaming prêt")
         : QStringLiteral("<span style='color:#f87171'>●</span> Moteur de streaming non installé : nécessaire pour qu'on puisse afficher ce PC à distance."));

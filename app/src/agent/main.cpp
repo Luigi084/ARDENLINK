@@ -224,7 +224,6 @@ static int cmdInstall(const QString &cfgPath)
              "RestartSec=5\n"
              "NoNewPrivileges=true\n"
              "PrivateTmp=true\n"
-             "ProtectHome=true\n"
              "ProtectSystem=full\n\n"
              "[Install]\n"
              "WantedBy=multi-user.target\n";
