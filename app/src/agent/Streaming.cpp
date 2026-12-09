@@ -140,24 +140,15 @@ QString modeScript()
 int runInSession(const QString &desktopUser, const QStringList &command, QString *log, int timeoutMs)
 {
 #ifdef Q_OS_LINUX
-    const UserInfo u = userInfo(desktopUser);
-    if (!u.ok || command.isEmpty())
+    if (desktopUser.isEmpty() || command.isEmpty())
         return -1;
-    const QString runtime = QStringLiteral("/run/user/%1").arg(u.uid);
-    // le socket Wayland de la session (wayland-0, wayland-1...)
-    QString wayland;
-    for (const QString &n : QDir(runtime).entryList({QStringLiteral("wayland-*")}, QDir::System | QDir::Files))
-        if (!n.endsWith(QLatin1String(".lock"))) {
-            wayland = n;
-            break;
-        }
-    QStringList args{QStringLiteral("-u"), desktopUser, QStringLiteral("--"), QStringLiteral("env"),
-                     QStringLiteral("XDG_RUNTIME_DIR=%1").arg(runtime),
-                     QStringLiteral("DBUS_SESSION_BUS_ADDRESS=unix:path=%1/bus").arg(runtime)};
-    if (!wayland.isEmpty())
-        args << QStringLiteral("WAYLAND_DISPLAY=%1").arg(wayland);
+    // Lance la commande dans le gestionnaire systemd de l'utilisateur : elle y trouve tout
+    // l'environnement de la session graphique (WAYLAND_DISPLAY, bus D-Bus, HOME...), comme Sunshine.
+    QStringList args{QStringLiteral("--user"), QStringLiteral("-M"), desktopUser + QStringLiteral("@"),
+                     QStringLiteral("--quiet"), QStringLiteral("--wait"), QStringLiteral("--pipe"),
+                     QStringLiteral("--collect"), QStringLiteral("--")};
     args << command;
-    return run(QStringLiteral("runuser"), args, log, timeoutMs);
+    return run(QStringLiteral("systemd-run"), args, log, timeoutMs);
 #else
     Q_UNUSED(desktopUser); Q_UNUSED(command); Q_UNUSED(log); Q_UNUSED(timeoutMs);
     return -1;

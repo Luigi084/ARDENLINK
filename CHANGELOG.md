@@ -1,5 +1,9 @@
 # Historique des versions d'ARDENLINK
 
+## 0.6.2 — 9 décembre 2026
+- Mode tuiles : l'écran de l'hôte est piloté depuis la session de l'utilisateur (systemd-run --user), avec tout son environnement graphique (« aucun écran » corrigé).
+- Hôte : l'état du moteur de streaming est relu à chaque demande de connexion (plus de « moteur pas prêt » juste après le démarrage du PC).
+
 ## 0.6.1 — 9 décembre 2026
 - Mode tuiles : l'agent hôte peut maintenant lire la configuration du 2e moteur et piloter l'écran de la session (le service était isolé du dossier personnel et de /run/user, le mode tuiles n'était jamais proposé).
 - Réglages → Hôte : bouton « Mettre à jour le moteur » toujours disponible.

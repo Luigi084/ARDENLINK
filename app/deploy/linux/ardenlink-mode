@@ -39,8 +39,12 @@ def remove(path):
 
 def screens():
     try:
-        out = subprocess.run(["kscreen-doctor", "-j"], capture_output=True, text=True, timeout=15).stdout
-        return json.loads(out).get("outputs", [])
+        r = subprocess.run(["kscreen-doctor", "-j"], capture_output=True, text=True, timeout=15)
+        outs = json.loads(r.stdout).get("outputs", []) if r.stdout.strip() else []
+        if not outs:
+            log("kscreen-doctor ne voit aucun ecran (WAYLAND_DISPLAY=%s) : %s"
+                % (os.environ.get("WAYLAND_DISPLAY", "?"), r.stderr.strip()[-300:]))
+        return outs
     except Exception as e:
         log("kscreen-doctor illisible : %s" % e)
         return None

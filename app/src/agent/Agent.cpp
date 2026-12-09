@@ -89,6 +89,8 @@ void Agent::onConnectRequest(const QJsonObject &msg)
     const QString from = msg.value(QStringLiteral("from")).toString();
     const QString session = msg.value(QStringLiteral("session")).toString();
     log::info(QStringLiteral("Demande de connexion (session %1)").arg(session.left(8)));
+    // etat a jour : le moteur demarre avec la session graphique, souvent apres l'agent
+    m_info.refreshDynamic();
 
     // Phase 1 : l'hote annonce ses adresses directes et l'etat du moteur de streaming.
     // Phase 2 : echange de candidats ICE et tunnel pair a pair (avec relais TURN).
