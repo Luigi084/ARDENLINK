@@ -1,0 +1,106 @@
+// ARDENLINK - Luigi Laplace - GPLv3
+#include "Agent.h"
+#include "Log.h"
+
+#include <QJsonArray>
+
+namespace ardenlink {
+
+static constexpr int kRefreshMs = 60000;
+
+Agent::Agent(AgentConfig cfg, QObject *parent)
+    : QObject(parent), m_cfg(std::move(cfg))
+{
+    m_api = std::make_unique<Api>(m_cfg.server);
+    m_api->setToken(m_cfg.hostToken);
+    m_sig = std::make_unique<Signaling>(m_api->wsUrl(), m_cfg.hostToken);
+
+    connect(m_sig.get(), &Signaling::ready, this, [this](const QJsonObject &) {
+        log::info(QStringLiteral("En ligne sur %1 (PC \"%2\")").arg(m_cfg.server, m_cfg.name));
+        publishInfo();
+    });
+    connect(m_sig.get(), &Signaling::disconnected, this, [](const QString &why) {
+        log::warn(QStringLiteral("Deconnecte du serveur : %1").arg(why));
+    });
+    connect(m_sig.get(), &Signaling::fatal, this, [this](const QString &why) {
+        log::error(QStringLiteral("Arret : %1. Reinscris ce PC avec : sudo ardenlinkd enroll").arg(why));
+        emit finished(2);
+    });
+    connect(m_sig.get(), &Signaling::message, this, &Agent::onMessage);
+
+    m_refresh.setInterval(kRefreshMs);
+    connect(&m_refresh, &QTimer::timeout, this, [this] {
+        HostInfo fresh = m_info;
+        fresh.refreshDynamic();
+        if (fresh.toJson() != m_info.toJson()) {
+            m_info = fresh;
+            if (m_sig->isReady())
+                m_sig->send({{QStringLiteral("type"), QStringLiteral("host_info")},
+                             {QStringLiteral("info"), m_info.toJson()}});
+            log::info(QStringLiteral("Capacites mises a jour"));
+        }
+    });
+}
+
+void Agent::start()
+{
+    m_info = HostInfo::detect();
+    log::info(QStringLiteral("Hote : %1, %2").arg(m_info.hostname, m_info.os));
+    log::info(QStringLiteral("GPU : %1").arg(m_info.gpus.isEmpty() ? QStringLiteral("non detecte") : m_info.gpus.join(QStringLiteral(" | "))));
+    for (auto it = m_info.encoders.begin(); it != m_info.encoders.end(); ++it) {
+        QStringList c;
+        for (const auto &v : it.value().toArray())
+            c << v.toString();
+        log::info(QStringLiteral("Encodeurs %1 : %2").arg(it.key(), c.isEmpty() ? QStringLiteral("aucun") : c.join(QStringLiteral(", "))));
+    }
+    log::info(QStringLiteral("Adresses : %1").arg(m_info.addresses.join(QStringLiteral(", "))));
+    m_sig->start();
+    m_refresh.start();
+}
+
+void Agent::stop()
+{
+    m_refresh.stop();
+    m_sig->stop();
+}
+
+void Agent::publishInfo()
+{
+    m_sig->send({{QStringLiteral("type"), QStringLiteral("host_info")}, {QStringLiteral("info"), m_info.toJson()}});
+}
+
+void Agent::onMessage(const QJsonObject &msg)
+{
+    const QString type = msg.value(QStringLiteral("type")).toString();
+    if (type == QLatin1String("connect_request"))
+        onConnectRequest(msg);
+    else if (type == QLatin1String("signal"))
+        onSignal(msg);
+    else if (type == QLatin1String("error"))
+        log::warn(QStringLiteral("Serveur : %1").arg(msg.value(QStringLiteral("message")).toString()));
+}
+
+void Agent::onConnectRequest(const QJsonObject &msg)
+{
+    const QString from = msg.value(QStringLiteral("from")).toString();
+    const QString session = msg.value(QStringLiteral("session")).toString();
+    log::info(QStringLiteral("Demande de connexion (session %1)").arg(session.left(8)));
+
+    // Phase 1 : l'hote annonce ses adresses directes et l'etat du moteur de streaming.
+    // Phase 2 : echange de candidats ICE et tunnel pair a pair (avec relais TURN).
+    QJsonObject offer{
+        {QStringLiteral("kind"), QStringLiteral("host_offer")},
+        {QStringLiteral("addresses"), QJsonArray::fromStringList(m_info.addresses)},
+        {QStringLiteral("streaming"), m_info.streamingEngine},
+        {QStringLiteral("encoders"), m_info.encoders},
+    };
+    m_sig->signal(from, session, offer);
+}
+
+void Agent::onSignal(const QJsonObject &msg)
+{
+    const QJsonObject payload = msg.value(QStringLiteral("payload")).toObject();
+    log::info(QStringLiteral("Signal recu : %1").arg(payload.value(QStringLiteral("kind")).toString()));
+}
+
+} // namespace ardenlink

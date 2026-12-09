@@ -1,0 +1,42 @@
+# ARDENLINK — appli (C++20 / Qt6)
+
+| Cible | Rôle |
+|-------|------|
+| `ardenlink_core` | cœur commun : configuration, API, WebSocket (présence + signalisation), détection matérielle |
+| `ardenlinkd` | agent hôte, en service : garde le PC en ligne sur le compte, publie ses capacités, répond aux demandes de connexion |
+| `ardenlink` | interface (à venir) : connexion, liste des PC, connexion à un PC |
+
+Qt 6.4 minimum.
+
+## Fedora : compiler et installer l'agent
+
+```
+sudo dnf install -y git cmake ninja-build gcc-c++ qt6-qtbase-devel qt6-qtwebsockets-devel libva-utils pciutils
+git clone https://github.com/Luigi084/ARDENLINK.git ~/ARDENLINK
+cmake -S ~/ARDENLINK/app -B ~/ARDENLINK/build -G Ninja
+cmake --build ~/ARDENLINK/build
+sudo cmake --install ~/ARDENLINK/build
+```
+
+Inscrire le PC sur ton compte (une seule fois), puis démarrer le service :
+
+```
+sudo /usr/local/bin/ardenlinkd enroll --name "Supercalculateur"
+sudo systemctl daemon-reload
+sudo systemctl enable --now ardenlinkd
+journalctl -u ardenlinkd -f
+```
+
+Le chemin complet est nécessaire avec `sudo` : sous Fedora, `sudo` ne cherche pas dans `/usr/local/bin`.
+
+## Commandes de l'agent
+
+| Commande | Rôle |
+|----------|------|
+| `ardenlinkd enroll [--name NOM] [--server URL]` | inscrit ce PC sur le compte (demande e-mail et mot de passe) |
+| `ardenlinkd run` | fait tourner l'agent (utilisé par le service) |
+| `ardenlinkd status` | état de l'inscription et du serveur |
+| `ardenlinkd info` | capacités détectées : GPU, encodeurs (vainfo), adresses |
+
+Configuration : `/etc/ardenlink/agent.json` (Linux, droits 600), `%ProgramData%\ARDENLINK\agent.json` (Windows).
+Le mot de passe n'est jamais enregistré : il sert une fois à obtenir le jeton propre au PC.

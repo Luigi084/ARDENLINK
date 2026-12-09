@@ -10,7 +10,7 @@ Accès à distance à faible latence entre tes PC, comme Parsec, mais aussi **so
 - **Service en arrière-plan** : un PC hôte est joignable dès le démarrage, même sans session ouverte.
 - **Windows, Linux (Fedora KDE en priorité), macOS, Android.**
 
-> État : en développement. Le serveur de comptes fonctionne ; l'appli (C++ / Qt6) est en cours d'écriture.
+> État : en développement. Le serveur de comptes fonctionne, l'agent hôte `ardenlinkd` aussi (inscription, présence, capacités, demandes de connexion). Prochaines étapes : interface `ardenlink`, puis moteur de streaming et tunnel pair à pair.
 
 ## Organisation du dépôt
 

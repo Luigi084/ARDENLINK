@@ -1,0 +1,18 @@
+[Unit]
+Description=ARDENLINK - agent hote (Luigi Laplace)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/ardenlinkd run
+Restart=always
+RestartSec=5
+# Phase 1 : l'agent ne fait que du reseau et de la detection materielle.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
