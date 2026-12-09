@@ -13,6 +13,10 @@ Qt 6.4 minimum.
 ```
 sudo dnf install -y git cmake ninja-build gcc-c++ qt6-qtbase-devel qt6-qtwebsockets-devel libva-utils pciutils
 git clone https://github.com/Luigi084/ARDENLINK.git ~/ARDENLINK
+# encodage materiel H.264/HEVC en VAAPI (le Mesa de Fedora le desactive pour des raisons de brevets)
+sudo dnf install -y https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm
+sudo dnf upgrade --refresh -y
+sudo dnf install -y mesa-va-drivers-freeworld
 cmake -S ~/ARDENLINK/app -B ~/ARDENLINK/build -G Ninja
 cmake --build ~/ARDENLINK/build
 sudo cmake --install ~/ARDENLINK/build
@@ -40,3 +44,9 @@ Le chemin complet est nécessaire avec `sudo` : sous Fedora, `sudo` ne cherche p
 
 Configuration : `/etc/ardenlink/agent.json` (Linux, droits 600), `%ProgramData%\ARDENLINK\agent.json` (Windows).
 Le mot de passe n'est jamais enregistré : il sert une fois à obtenir le jeton propre au PC.
+
+## Encodeurs détectés (référence)
+
+| GPU | Encodage VAAPI (Mesa freeworld) | Remarque |
+|-----|------|----------|
+| Radeon RX Vega 56/64 (Vega 10) | H.264, HEVC Main | max. 4096x2176 → 5120x1440 en mode tuiles |
