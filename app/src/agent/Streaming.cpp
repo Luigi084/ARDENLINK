@@ -368,6 +368,17 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
         "[Install]\n"
         "WantedBy=graphical-session.target\n").arg(QString::fromLatin1(kSunshineUnit), sunshine).toUtf8(), log);
 
+    // 6d. Souris virtuelle du moteur (libvirtualhid, 1209:0003) sans acceleration sous KDE :
+    //     en mode tuiles, un glisser d'une moitie a l'autre passe en deplacements relatifs,
+    //     qui doivent arriver 1:1 pour que le curseur de l'hote suive celui du client.
+    for (const auto &kv : {std::pair<const char *, const char *>{"PointerAccelerationProfile", "1"},
+                           std::pair<const char *, const char *>{"PointerAcceleration", "0"}}) {
+        runInSession(desktopUser, {QStringLiteral("kwriteconfig6"), QStringLiteral("--file"), QStringLiteral("kcminputrc"),
+                                   QStringLiteral("--group"), QStringLiteral("Libinput"), QStringLiteral("--group"), QStringLiteral("4617"),
+                                   QStringLiteral("--group"), QStringLiteral("3"), QStringLiteral("--group"), QStringLiteral("libvirtualhid Mouse"),
+                                   QStringLiteral("--key"), QString::fromLatin1(kv.first), QString::fromLatin1(kv.second)}, nullptr, 15000);
+    }
+
     // 7. Services utilisateur : demarrent avec la session graphique
     const QString machine = desktopUser + QStringLiteral("@");
     run(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("-M"), machine, QStringLiteral("daemon-reload")}, log, 60000);

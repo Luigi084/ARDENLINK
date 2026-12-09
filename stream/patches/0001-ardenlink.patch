@@ -243,10 +243,10 @@ index d89bb1d..fe39d04 100644
 +    LiSendKeyboardEvent2(vkCtrl, KEY_ACTION_UP, 0, 0);
 +}
 diff --git a/app/streaming/input/mouse.cpp b/app/streaming/input/mouse.cpp
-index c5bd1fd..a5cc666 100644
+index c5bd1fd..191592f 100644
 --- a/app/streaming/input/mouse.cpp
 +++ b/app/streaming/input/mouse.cpp
-@@ -157,7 +157,26 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+@@ -157,12 +157,40 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
                  m_PendingMouseButtonsAllUpOnVideoRegionLeave = false;
              }
          }
@@ -274,6 +274,21 @@ index c5bd1fd..a5cc666 100644
              LiSendMousePositionEvent((short)x, (short)y, dst.w, dst.h);
          }
  
+         // Adjust the cursor visibility if applicable
+-        if (mouseInVideoRegion ^ m_MouseWasInVideoRegion) {
++        // ARDENLINK : en mode tuiles, glisser vers l'autre moitie garde le curseur local cache
++        // (seul le curseur de l'hote, dessine dans l'image, est visible)
++        if (s_Tiled && !mouseInVideoRegion && buttonState != 0) {
++            SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
++            if (m_MouseWasInVideoRegion) {
++                // liberer la souris au relachement (l'autre moitie reprend la main)
++                m_PendingMouseButtonsAllUpOnVideoRegionLeave = true;
++            }
++        }
++        else if (mouseInVideoRegion ^ m_MouseWasInVideoRegion) {
+             SDL_ShowCursor((mouseInVideoRegion && m_MouseCursorCapturedVisibilityState == SDL_DISABLE) ? SDL_DISABLE : SDL_ENABLE);
+             if (!mouseInVideoRegion && buttonState != 0) {
+                 // If we still have a button pressed on leave, wait for that to come up
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
 index 33d6163..f0f4ec8 100644
 --- a/app/streaming/session.cpp
