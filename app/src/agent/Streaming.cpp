@@ -3,7 +3,11 @@
 #include "Log.h"
 
 #include <QDateTime>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QSysInfo>
+#include <algorithm>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkReply>
@@ -15,12 +19,14 @@
 
 #ifndef Q_OS_WIN
 #  include <pwd.h>
+#  include <unistd.h>
 #endif
 
 namespace ardenlink {
 
 static constexpr const char *kSunshineUnit = "app-dev.lizardbyte.app.Sunshine";
-static constexpr int kApiPort = 47990;
+static constexpr const char *kTileUnit = "ardenlink-tuile2";
+static constexpr const char *kReleasesApi = "https://api.github.com/repos/Luigi084/ARDENLINK/releases?per_page=30";
 
 namespace streaming {
 
@@ -66,6 +72,122 @@ static QString randomHex(int bytes)
     return s;
 }
 
+#ifdef Q_OS_LINUX
+struct UserInfo { uint uid = 0; uint gid = 0; QString home; bool ok = false; };
+static UserInfo userInfo(const QString &name)
+{
+    UserInfo u;
+    if (const passwd *pw = getpwnam(name.toLocal8Bit().constData())) {
+        u.uid = pw->pw_uid;
+        u.gid = pw->pw_gid;
+        u.home = QString::fromLocal8Bit(pw->pw_dir);
+        u.ok = true;
+    }
+    return u;
+}
+
+// Ecrit un fichier appartenant a l'utilisateur (dossiers crees au besoin).
+static bool writeUserFile(const UserInfo &u, const QString &path, const QByteArray &content, QString *log)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        if (log) *log += QStringLiteral("Ecriture impossible : %1\n").arg(path);
+        return false;
+    }
+    f.write(content);
+    f.close();
+    // proprietaire : l'utilisateur, pour lui et pour chaque dossier cree sous son dossier personnel
+    for (QString p = path; p.startsWith(u.home + QLatin1Char('/')); p = QFileInfo(p).absolutePath())
+        if (::chown(p.toLocal8Bit().constData(), u.uid, u.gid) != 0)
+            break;
+    return true;
+}
+#endif
+
+bool tilesInstalled(const QString &desktopUser)
+{
+#ifdef Q_OS_LINUX
+    const UserInfo u = userInfo(desktopUser);
+    return u.ok && QFileInfo::exists(u.home + QStringLiteral("/.config/systemd/user/%1.service").arg(QString::fromLatin1(kTileUnit)));
+#else
+    Q_UNUSED(desktopUser);
+    return false;
+#endif
+}
+
+void clearTileSession(const QString &desktopUser)
+{
+#ifdef Q_OS_LINUX
+    const UserInfo u = userInfo(desktopUser);
+    if (u.ok)
+        QFile::remove(QStringLiteral("/run/user/%1/ardenlink-session").arg(u.uid));
+#else
+    Q_UNUSED(desktopUser);
+#endif
+}
+
+QString modeScript()
+{
+#ifdef ARDENLINK_LIBEXECDIR
+    const QString packaged = QStringLiteral(ARDENLINK_LIBEXECDIR "/ardenlink-mode");
+    if (QFileInfo::exists(packaged))
+        return packaged;
+#endif
+    return QStringLiteral("/usr/local/bin/ardenlink-mode");
+}
+
+int runInSession(const QString &desktopUser, const QStringList &command, QString *log, int timeoutMs)
+{
+#ifdef Q_OS_LINUX
+    const UserInfo u = userInfo(desktopUser);
+    if (!u.ok || command.isEmpty())
+        return -1;
+    const QString runtime = QStringLiteral("/run/user/%1").arg(u.uid);
+    // le socket Wayland de la session (wayland-0, wayland-1...)
+    QString wayland;
+    for (const QString &n : QDir(runtime).entryList({QStringLiteral("wayland-*")}, QDir::System | QDir::Files))
+        if (!n.endsWith(QLatin1String(".lock"))) {
+            wayland = n;
+            break;
+        }
+    QStringList args{QStringLiteral("-u"), desktopUser, QStringLiteral("--"), QStringLiteral("env"),
+                     QStringLiteral("XDG_RUNTIME_DIR=%1").arg(runtime),
+                     QStringLiteral("DBUS_SESSION_BUS_ADDRESS=unix:path=%1/bus").arg(runtime)};
+    if (!wayland.isEmpty())
+        args << QStringLiteral("WAYLAND_DISPLAY=%1").arg(wayland);
+    args << command;
+    return run(QStringLiteral("runuser"), args, log, timeoutMs);
+#else
+    Q_UNUSED(desktopUser); Q_UNUSED(command); Q_UNUSED(log); Q_UNUSED(timeoutMs);
+    return -1;
+#endif
+}
+
+#ifdef Q_OS_LINUX
+// Moteur ARDENLINK (Sunshine recompile, pre-version « moteur-* » du depot) : URL du paquet RPM.
+static QString moteurRpmUrl(QString *log)
+{
+    QProcess p;
+    p.start(QStringLiteral("curl"), {QStringLiteral("-fsSL"), QString::fromLatin1(kReleasesApi)});
+    if (!p.waitForFinished(60000) || p.exitCode() != 0) {
+        if (log) *log += QStringLiteral("Liste des versions du moteur indisponible.\n");
+        return {};
+    }
+    for (const auto &r : QJsonDocument::fromJson(p.readAllStandardOutput()).array()) {
+        const QJsonObject rel = r.toObject();
+        if (!rel.value(QStringLiteral("tag_name")).toString().startsWith(QLatin1String("moteur-")))
+            continue;
+        for (const auto &a : rel.value(QStringLiteral("assets")).toArray()) {
+            const QString url = a.toObject().value(QStringLiteral("browser_download_url")).toString();
+            if (url.endsWith(QLatin1String(".x86_64.rpm")))
+                return url;
+        }
+    }
+    return {};
+}
+#endif
+
 bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
 {
 #ifdef Q_OS_LINUX
@@ -74,7 +196,32 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
         return false;
     }
 
-    // 1. Paquet Sunshine (depot COPR officiel de LizardByte ; « beta » suit les nouvelles versions de Fedora)
+    const UserInfo user = userInfo(desktopUser);
+    if (!user.ok) {
+        if (log) *log += QStringLiteral("Utilisateur %1 introuvable.\n").arg(desktopUser);
+        return false;
+    }
+
+    // 1. Paquet du moteur : Sunshine recompile par ARDENLINK (zone de capture pour le mode tuiles),
+    //    sinon celui du depot COPR officiel de LizardByte (« beta » suit les nouvelles versions de Fedora)
+    {
+        QProcess q;
+        q.start(QStringLiteral("rpm"), {QStringLiteral("-q"), QStringLiteral("--qf"), QStringLiteral("%{RELEASE}"), QStringLiteral("Sunshine")});
+        q.waitForFinished(30000);
+        const bool ours = q.exitCode() == 0 && QString::fromUtf8(q.readAllStandardOutput()).contains(QLatin1String("ardenlink"));
+        if (!ours) {
+            const QString url = moteurRpmUrl(log);
+            if (!url.isEmpty()) {
+                log::info(QStringLiteral("Installation du moteur de streaming ARDENLINK..."));
+                if (run(QStringLiteral("dnf"), {QStringLiteral("install"), QStringLiteral("-y"), url}, log) == 0) {
+                    // le depot COPR remplacerait notre version a sa prochaine mise a jour
+                    run(QStringLiteral("dnf"), {QStringLiteral("copr"), QStringLiteral("disable"), QStringLiteral("lizardbyte/beta")}, nullptr, 60000);
+                } else if (log) {
+                    *log += QStringLiteral("Moteur ARDENLINK non installe (le mode tuiles ne sera pas disponible).\n");
+                }
+            }
+        }
+    }
     QString sunshine = QStandardPaths::findExecutable(QStringLiteral("sunshine"));
     if (sunshine.isEmpty()) {
         log::info(QStringLiteral("Installation de Sunshine (moteur de streaming)..."));
@@ -101,8 +248,13 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
     // 4. Pare-feu (si firewalld tourne) : ports de Sunshine. L'API web (47990) reste locale.
     if (run(QStringLiteral("firewall-cmd"), {QStringLiteral("--state")}, nullptr, 10000) == 0) {
         QStringList args{QStringLiteral("--permanent")};
-        for (const char *p : {"47984/tcp", "47989/tcp", "48010/tcp", "47998/udp", "47999/udp", "48000/udp", "48002/udp", "48010/udp"})
-            args << QStringLiteral("--add-port=%1").arg(QString::fromLatin1(p));
+        // 1er moteur (base 47989) puis 2e moteur du mode tuiles (base 49989) : memes decalages
+        for (int base : {47989, kTileBasePort}) {
+            for (int off : {-5, 0, 21})
+                args << QStringLiteral("--add-port=%1/tcp").arg(base + off);
+            for (int off : {9, 10, 11, 13, 21})
+                args << QStringLiteral("--add-port=%1/udp").arg(base + off);
+        }
         run(QStringLiteral("firewall-cmd"), args, log, 30000);
         run(QStringLiteral("firewall-cmd"), {QStringLiteral("--reload")}, log, 30000);
     }
@@ -128,12 +280,70 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
                        "(grep -q '^capture' ~/.config/sunshine/sunshine.conf || "
                        "echo 'capture = kms' >> ~/.config/sunshine/sunshine.conf)")}, log, 30000);
 
-    // 7. Service utilisateur : demarre avec la session graphique
+    // 6b. Ecran de l'hote adapte au client a chaque session : commande de preparation du 1er moteur
+    {
+        const QString confPath = user.home + QStringLiteral("/.config/sunshine/sunshine.conf");
+        QFile f(confPath);
+        QStringList lines;
+        if (f.open(QIODevice::ReadOnly))
+            lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'));
+        f.close();
+        lines.erase(std::remove_if(lines.begin(), lines.end(), [](const QString &l) {
+                        return l.startsWith(QLatin1String("global_prep_cmd")) && l.contains(QLatin1String("ardenlink-mode"));
+                    }), lines.end());
+        while (!lines.isEmpty() && lines.last().trimmed().isEmpty())
+            lines.removeLast();
+        if (!std::any_of(lines.begin(), lines.end(), [](const QString &l) { return l.startsWith(QLatin1String("global_prep_cmd")); }))
+            lines << QStringLiteral("global_prep_cmd = [{\"do\":\"%1\",\"undo\":\"\"}]").arg(modeScript());
+        writeUserFile(user, confPath, (lines.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8(), log);
+    }
+
+    // 6c. Mode tuiles : le 1er moteur filme la zone de ardenlink-zone-1 (ecran entier si absente),
+    //     un 2e moteur (ports decales, son propre appairage) filme celle de ardenlink-zone-2.
+    const QString units = user.home + QStringLiteral("/.config/systemd/user/");
+    writeUserFile(user, units + QString::fromLatin1(kSunshineUnit) + QStringLiteral(".service.d/ardenlink.conf"),
+                  "# ARDENLINK : zone de capture du mode tuiles\n[Service]\nEnvironment=ARDENLINK_CROP_FILE=%t/ardenlink-zone-1\n", log);
+    const QString t2 = user.home + QStringLiteral("/.config/sunshine/tuile2/");
+    QString host = QSysInfo::machineHostName();
+    writeUserFile(user, t2 + QStringLiteral("sunshine.conf"), QStringLiteral(
+        "# ARDENLINK : 2e moteur du mode tuiles (moitie droite de l'ecran). Fichier gere par ARDENLINK.\n"
+        "sunshine_name = %1 (tuile 2)\n"
+        "port = %2\n"
+        "file_state = %3sunshine_state.json\n"
+        "credentials_file = %4/.config/sunshine/sunshine_state.json\n"
+        "file_apps = %3apps.json\n"
+        "log_path = %3sunshine.log\n"
+        "pkey = %3credentials/cakey.pem\n"
+        "cert = %3credentials/cacert.pem\n"
+        "system_tray = disabled\n"
+        "capture = kms\n").arg(host).arg(kTileBasePort).arg(t2, user.home).toUtf8(), log);
+    writeUserFile(user, units + QString::fromLatin1(kTileUnit) + QStringLiteral(".service"), QStringLiteral(
+        "# ARDENLINK : 2e moteur du mode tuiles. Fichier gere par ARDENLINK.\n"
+        "[Unit]\n"
+        "Description=ARDENLINK - moteur de streaming (tuile 2)\n"
+        "StartLimitIntervalSec=500\n"
+        "StartLimitBurst=5\n"
+        "After=graphical-session.target %1.service\n"
+        "\n"
+        "[Service]\n"
+        "ExecStartPre=/bin/sleep 8\n"
+        "Environment=ARDENLINK_CROP_FILE=%t/ardenlink-zone-2\n"
+        "ExecStart=%2 %h/.config/sunshine/tuile2/sunshine.conf\n"
+        "Restart=on-failure\n"
+        "RestartSec=5s\n"
+        "\n"
+        "[Install]\n"
+        "WantedBy=graphical-session.target\n").arg(QString::fromLatin1(kSunshineUnit), sunshine).toUtf8(), log);
+
+    // 7. Services utilisateur : demarrent avec la session graphique
     const QString machine = desktopUser + QStringLiteral("@");
-    run(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("-M"), machine, QStringLiteral("enable"),
-                                      QString::fromLatin1(kSunshineUnit)}, log, 60000);
-    run(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("-M"), machine, QStringLiteral("restart"),
-                                      QString::fromLatin1(kSunshineUnit)}, log, 60000);
+    run(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("-M"), machine, QStringLiteral("daemon-reload")}, log, 60000);
+    for (const char *unit : {kSunshineUnit, kTileUnit}) {
+        run(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("-M"), machine, QStringLiteral("enable"),
+                                          QString::fromLatin1(unit)}, log, 60000);
+        run(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("-M"), machine, QStringLiteral("restart"),
+                                          QString::fromLatin1(unit)}, log, 60000);
+    }
 
     cfg.desktopUser = desktopUser;
     return true;
@@ -148,15 +358,15 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
 
 // ---------- appairage automatique ----------
 
-PairingApprover::PairingApprover(QString user, QString password, QObject *parent)
-    : QObject(parent), m_user(std::move(user)), m_password(std::move(password))
+PairingApprover::PairingApprover(QString user, QString password, int apiPort, QObject *parent)
+    : QObject(parent), m_user(std::move(user)), m_password(std::move(password)), m_apiPort(apiPort)
 {
     m_nam.setTransferTimeout(30000);
 }
 
 QNetworkRequest PairingApprover::request(const QString &path) const
 {
-    QNetworkRequest req(QUrl(QStringLiteral("https://127.0.0.1:%1%2").arg(kApiPort).arg(path)));
+    QNetworkRequest req(QUrl(QStringLiteral("https://127.0.0.1:%1%2").arg(m_apiPort).arg(path)));
     req.setRawHeader("Authorization", "Basic " + (m_user + QLatin1Char(':') + m_password).toUtf8().toBase64());
     // certificat auto-signe de Sunshine : connexion locale uniquement (127.0.0.1)
     QSslConfiguration ssl = QSslConfiguration::defaultConfiguration();

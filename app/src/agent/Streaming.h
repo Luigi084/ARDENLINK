@@ -22,6 +22,21 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log);
 // Nom de l'utilisateur qui a lance pkexec (variable PKEXEC_UID), vide sinon.
 QString pkexecUser();
 
+// Mode tuiles : 2e moteur (Sunshine) qui filme la moitie droite de l'ecran, ports decales.
+constexpr int kTileBasePort = 49989;   // le 1er moteur utilise 47989
+constexpr int kApiPort = 47990;
+constexpr int kTileApiPort = 49990;
+bool tilesInstalled(const QString &desktopUser);
+
+// Lance une commande dans la session graphique de desktopUser (Wayland), retourne son code de sortie.
+int runInSession(const QString &desktopUser, const QStringList &command, QString *log, int timeoutMs = 60000);
+
+// Oublie la session en tuiles precedente (fichier ardenlink-session de la session graphique).
+void clearTileSession(const QString &desktopUser);
+
+// Script d'adaptation de l'ecran (installe avec ARDENLINK)
+QString modeScript();
+
 } // namespace streaming
 
 // Appairage automatique : valide aupres de Sunshine le PIN envoye par le client ARDENLINK
@@ -29,7 +44,7 @@ QString pkexecUser();
 class PairingApprover : public QObject {
     Q_OBJECT
 public:
-    PairingApprover(QString user, QString password, QObject *parent = nullptr);
+    PairingApprover(QString user, QString password, int apiPort = streaming::kApiPort, QObject *parent = nullptr);
 
     // Essaie pendant timeoutMs ; rappel (ok, message) a la fin.
     void approve(const QString &pin, const QString &clientName, int timeoutMs,
@@ -45,6 +60,7 @@ private:
     QNetworkRequest request(const QString &path) const;
 
     QString m_user, m_password;
+    int m_apiPort;
     QNetworkAccessManager m_nam;
 };
 

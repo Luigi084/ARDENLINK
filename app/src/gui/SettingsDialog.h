@@ -42,6 +42,7 @@ private:
     QComboBox *m_overlay = nullptr;
     QComboBox *m_warnings = nullptr;
     QComboBox *m_resolution = nullptr;
+    QComboBox *m_tiles = nullptr;
     QComboBox *m_fps = nullptr;
     QComboBox *m_codec = nullptr;
     QComboBox *m_decoder = nullptr;

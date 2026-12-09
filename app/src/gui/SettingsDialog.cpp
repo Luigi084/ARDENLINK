@@ -101,6 +101,9 @@ QWidget *SettingsDialog::buildClientTab()
          {QStringLiteral("2560 x 1440"), QStringLiteral("2560x1440")},
          {QStringLiteral("1920 x 1080"), QStringLiteral("1920x1080")}},
         QStringLiteral("native"));
+    m_tiles = combo(QStringLiteral("client/tiles"),
+        {{QStringLiteral("Oui"), QStringLiteral("on")}, {QStringLiteral("Non (définition réduite)"), QStringLiteral("off")}},
+        QStringLiteral("on"));
     m_fps = combo(QStringLiteral("client/fps"),
         {{QStringLiteral("60"), QStringLiteral("60")}, {QStringLiteral("120"), QStringLiteral("120")},
          {QStringLiteral("144"), QStringLiteral("144")}, {QStringLiteral("30"), QStringLiteral("30")}},
@@ -122,13 +125,16 @@ QWidget *SettingsDialog::buildClientTab()
     f->addRow(QStringLiteral("Menu superposé visible"), m_overlay);
     f->addRow(QStringLiteral("Avertissements réseau et performances"), m_warnings);
     f->addRow(QStringLiteral("Résolution demandée"), m_resolution);
+    f->addRow(QStringLiteral("Mode tuiles (écrans très larges)"), m_tiles);
     f->addRow(QStringLiteral("Images par seconde"), m_fps);
     f->addRow(QStringLiteral("Codec préféré"), m_codec);
     f->addRow(QStringLiteral("Décodeur"), m_decoder);
     f->addRow(QStringLiteral("Débit maximal"), m_bitrate);
     f->addRow(helpLabel(QStringLiteral("Au-delà de 4096 pixels de large (ex. 5120 x 1440), les GPU qui ne savent pas "
-                                       "encoder une image aussi large passent en mode tuiles : l'écran est découpé "
-                                       "en deux moitiés encodées en parallèle.")));
+                                       "encoder une image aussi large (ex. Vega 64) passent en mode tuiles : l'écran "
+                                       "de l'hôte est découpé en deux moitiés, encodées chacune par un moteur et "
+                                       "affichées côte à côte. Sans le mode tuiles, la définition est réduite "
+                                       "(5120 x 1440 → 3840 x 1080).")));
     return w;
 }
 
@@ -331,7 +337,7 @@ void SettingsDialog::updateConflicts()
 
 void SettingsDialog::saveAndClose()
 {
-    for (auto *c : {m_windowMode, m_overlay, m_warnings, m_resolution, m_fps, m_codec, m_decoder})
+    for (auto *c : {m_windowMode, m_overlay, m_warnings, m_resolution, m_tiles, m_fps, m_codec, m_decoder})
         store(c);
     QSettings().setValue(QStringLiteral("client/bitrate"), m_bitrate->value());
     if (m_autostart->isChecked() != autostart::isEnabled())

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(ARDENLINK VERSION 0.5.2 LANGUAGES CXX
+project(ARDENLINK VERSION 0.6.0 LANGUAGES CXX
         DESCRIPTION "ARDENLINK - acces a distance a faible latence entre ses PC (Luigi Laplace)")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -66,6 +66,7 @@ if(WIN32 AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/deploy/windows/ardenlink.ico)
 endif()
 
 include(GNUInstallDirs)
+target_compile_definitions(ardenlinkd PRIVATE ARDENLINK_LIBEXECDIR="${CMAKE_INSTALL_FULL_LIBEXECDIR}/ardenlink")
 install(TARGETS ardenlinkd ardenlink RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)
 
 # affichage du PC distant (Moonlight-qt adapte), compile par stream/build.sh
@@ -77,6 +78,7 @@ if(UNIX AND NOT APPLE)
     # le service pointe sur le binaire installe (/usr/bin pour le RPM, /usr/local/bin en compilation locale)
     configure_file(deploy/ardenlinkd.service.in ${CMAKE_CURRENT_BINARY_DIR}/ardenlinkd.service @ONLY)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/ardenlinkd.service DESTINATION lib/systemd/system)
+    install(PROGRAMS deploy/linux/ardenlink-mode DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/ardenlink)
     install(FILES deploy/ardenlink.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
     install(FILES deploy/ardenlink.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 endif()
@@ -93,10 +95,10 @@ set(CPACK_RPM_PACKAGE_URL "https://github.com/Luigi084/ARDENLINK")
 set(CPACK_RPM_PACKAGE_GROUP "Applications/Internet")
 set(CPACK_RPM_PACKAGE_RELEASE "1")
 set(CPACK_RPM_FILE_NAME "ardenlink-${PROJECT_VERSION}-1.x86_64.rpm")
-set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtbase-gui >= 6.4, qt6-qtwebsockets >= 6.4, qt6-qttranslations, qt6-qtdeclarative, qt6-qtsvg, polkit, pciutils, libva-utils")
+set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtbase-gui >= 6.4, qt6-qtwebsockets >= 6.4, qt6-qttranslations, qt6-qtdeclarative, qt6-qtsvg, polkit, pciutils, libva-utils, python3")
 set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE "${CMAKE_CURRENT_SOURCE_DIR}/deploy/rpm-post.sh")
 set(CPACK_RPM_PRE_UNINSTALL_SCRIPT_FILE "${CMAKE_CURRENT_SOURCE_DIR}/deploy/rpm-preun.sh")
 set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
-    /usr/lib/systemd /usr/lib/systemd/system /usr/share/icons /usr/share/icons/hicolor
+    /usr/libexec /usr/lib/systemd /usr/lib/systemd/system /usr/share/icons /usr/share/icons/hicolor
     /usr/share/icons/hicolor/scalable /usr/share/icons/hicolor/scalable/apps /usr/share/applications)
 include(CPack)

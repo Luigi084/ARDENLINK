@@ -1,0 +1,150 @@
+#!/usr/bin/python3
+# ARDENLINK - Luigi Laplace - GPLv3
+# Adapte l'ecran (virtuel) de l'hote au client qui se connecte.
+#
+#   ardenlink-mode                  commande de preparation de Sunshine (SUNSHINE_CLIENT_WIDTH/HEIGHT)
+#   ardenlink-mode L H              a la main : definition la plus proche de L x H
+#   ardenlink-mode --tiles L H      mode tuiles (appele par l'agent) : ecran en L x H exactement,
+#                                   capture coupee en deux moities (une par moteur de streaming)
+#
+# Mode tuiles : le moteur 1 filme la moitie gauche, le moteur 2 la moitie droite. La zone de
+# chacun est lue par Sunshine dans $XDG_RUNTIME_DIR/ardenlink-zone-1 et -2 (« x y largeur hauteur »).
+# Le fichier ardenlink-session marque une session en tuiles : la commande de preparation du
+# moteur 1, lancee juste apres, ne doit alors rien changer.
+import json, os, subprocess, sys, time
+
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
+ZONES = [os.path.join(RUNTIME, "ardenlink-zone-1"), os.path.join(RUNTIME, "ardenlink-zone-2")]
+SESSION = os.path.join(RUNTIME, "ardenlink-session")
+TILE_SESSION_MAX_AGE = 120  # s : entre la demande de l'agent et le lancement des deux flux
+
+
+def log(msg):
+    print("ardenlink-mode: " + msg, file=sys.stderr, flush=True)
+
+
+def write(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def remove(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
+def screens():
+    try:
+        out = subprocess.run(["kscreen-doctor", "-j"], capture_output=True, text=True, timeout=15).stdout
+        return json.loads(out).get("outputs", [])
+    except Exception as e:
+        log("kscreen-doctor illisible : %s" % e)
+        return None
+
+
+def wh(m):
+    s = m.get("size", {})
+    return int(s.get("width", 0)), int(s.get("height", 0))
+
+
+def apply(W, H, exact):
+    outs = screens()
+    if outs is None:
+        return False
+    # ecran principal : DP-1 ; les autres ecrans virtuels sont eteints
+    conn = sorted([o for o in outs if o.get("connected")], key=lambda o: o.get("name", ""))
+    if not conn:
+        log("aucun ecran")
+        return False
+    out = next((o for o in conn if o.get("name") == "DP-1"), conn[0])
+    others = [o for o in conn if o is not out and o.get("enabled")]
+    modes = [m for m in out.get("modes", []) if wh(m)[0] > 0]
+    if not modes:
+        log("aucune definition sur %s" % out.get("name"))
+        return False
+    ratio = W / H
+
+    def key(m):
+        w, h = wh(m)
+        return ((w, h) != (W, H), not (w <= W and h <= H), round(abs(w / h - ratio), 2), -(w * h),
+                abs(float(m.get("refreshRate", 0)) - 60))
+
+    best = min(modes, key=key)
+    w, h = wh(best)
+    if exact and (w, h) != (W, H):
+        log("%dx%d absent de l'ecran %s" % (W, H, out.get("name")))
+        return False
+    cmd = ["output.%s.disable" % o["name"] for o in others]
+    if not out.get("enabled"):
+        cmd.insert(0, "output.%s.enable" % out["name"])
+    if str(best.get("id")) != str(out.get("currentModeId")):
+        cmd.append("output.%s.mode.%s" % (out["name"], best["id"]))
+    if not cmd:
+        log("deja en %dx%d" % (w, h))
+        return True
+    cmd.append("output.%s.position.0,0" % out["name"])
+    log("client %dx%d -> ecran %s en %dx%d" % (W, H, out.get("name"), w, h))
+    r = subprocess.run(["kscreen-doctor"] + cmd, timeout=30)
+    if r.returncode == 0 and exact:
+        time.sleep(1.5)  # laisse le compositeur appliquer la definition avant la capture
+    return r.returncode == 0
+
+
+def tile_session():
+    try:
+        with open(SESSION) as f:
+            kind, w, h, t = f.read().split()
+        if kind == "tiles" and time.time() - float(t) < TILE_SESSION_MAX_AGE:
+            return int(w), int(h)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def tiles(W, H):
+    for z in ZONES:
+        remove(z)
+    if not apply(W, H, exact=True):
+        return 1
+    half = W // 2
+    write(ZONES[0], "0 0 %d %d\n" % (half, H))
+    write(ZONES[1], "%d 0 %d %d\n" % (half, W - half, H))
+    write(SESSION, "tiles %d %d %d\n" % (W, H, int(time.time())))
+    log("mode tuiles : %dx%d en deux moities de %dx%d" % (W, H, half, H))
+    return 0
+
+
+def main(argv):
+    if len(argv) >= 3 and argv[0] == "--tiles":
+        return tiles(int(argv[1]), int(argv[2]))
+    if len(argv) >= 2:
+        W, H = int(argv[0]), int(argv[1])
+    else:
+        # commande de preparation du moteur 1
+        if tile_session():
+            log("session en tuiles : ecran deja pret")
+            return 0
+        try:
+            W = int(os.environ["SUNSHINE_CLIENT_WIDTH"])
+            H = int(os.environ["SUNSHINE_CLIENT_HEIGHT"])
+        except (KeyError, ValueError):
+            log("definition du client inconnue, rien a faire")
+            return 0
+    # session normale : ecran entier pour le moteur 1
+    remove(SESSION)
+    for z in ZONES:
+        remove(z)
+    apply(W, H, exact=False)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as e:  # ne jamais bloquer le lancement d'une session
+        log("erreur : %s" % e)
+        sys.exit(0)

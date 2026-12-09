@@ -16,6 +16,34 @@ index a88f904..adb0285 100644
  
      if (QFile(QDir::currentPath() + "/portable.dat").exists()) {
          QSettings::setDefaultFormat(QSettings::IniFormat);
+diff --git a/app/streaming/audio/audio.cpp b/app/streaming/audio/audio.cpp
+index bb9af23..d280cb4 100644
+--- a/app/streaming/audio/audio.cpp
++++ b/app/streaming/audio/audio.cpp
+@@ -137,7 +137,10 @@ int Session::arInit(int /* audioConfiguration */,
+                     void* /* arContext */, int /* arFlags */)
+ {
+     SDL_memcpy(&s_ActiveSession->m_OriginalAudioConfig, opusConfig, sizeof(*opusConfig));
+-    s_ActiveSession->initializeAudioRenderer();
++    // ARDENLINK : 2e tuile sans son (le son sort une seule fois, par la 1re tuile)
++    if (SDL_getenv("ARDENLINK_NO_AUDIO") == nullptr) {
++        s_ActiveSession->initializeAudioRenderer();
++    }
+     return 0;
+ }
+ 
+@@ -154,6 +157,11 @@ void Session::arDecodeAndPlaySample(char* sampleData, int sampleLength)
+ {
+     int samplesDecoded;
+ 
++    // ARDENLINK : 2e tuile sans son
++    if (s_ActiveSession->m_AudioRenderer == nullptr && SDL_getenv("ARDENLINK_NO_AUDIO") != nullptr) {
++        return;
++    }
++
+ #ifndef STEAM_LINK
+     // Set this thread to high priority to reduce the chance of missing
+     // our sample delivery time. On Steam Link, this causes starvation
 diff --git a/app/streaming/input/input.cpp b/app/streaming/input/input.cpp
 index a659d2e..e50e51a 100644
 --- a/app/streaming/input/input.cpp
@@ -215,7 +243,7 @@ index d89bb1d..fe39d04 100644
 +    LiSendKeyboardEvent2(vkCtrl, KEY_ACTION_UP, 0, 0);
 +}
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 33d6163..74b9c49 100644
+index 33d6163..03511e2 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1875,7 +1875,7 @@ void Session::exec()
@@ -227,3 +255,25 @@ index 33d6163..74b9c49 100644
  #endif
  
      m_Window = SDL_CreateWindow(windowName.c_str(),
+@@ -1910,6 +1910,21 @@ void Session::exec()
+ 
+     m_InputHandler->setWindow(m_Window);
+ 
++    // ARDENLINK : mode tuiles. ARDENLINK_WINDOW = « x,y,largeur,hauteur » : fenetre sans bord
++    // posee exactement a cet endroit (une moitie de l'ecran), a cote de la fenetre de l'autre moitie.
++    if (const char* tile = SDL_getenv("ARDENLINK_WINDOW")) {
++        int tx, ty, tw, th;
++        if (SDL_sscanf(tile, "%d,%d,%d,%d", &tx, &ty, &tw, &th) == 4 && tw > 0 && th > 0) {
++            // le premier clic dans l'autre moitie est transmis (sinon il ne sert qu'a l'activer)
++            SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
++            SDL_SetWindowBordered(m_Window, SDL_FALSE);
++            SDL_SetWindowResizable(m_Window, SDL_FALSE);
++            SDL_SetWindowSize(m_Window, tw, th);
++            SDL_SetWindowPosition(m_Window, tx, ty);
++            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "ARDENLINK : tuile %dx%d a %d,%d", tw, th, tx, ty);
++        }
++    }
++
+     QSvgRenderer svgIconRenderer(QString(":/res/moonlight.svg"));
+     QImage svgImage(ICON_SIZE, ICON_SIZE, QImage::Format_RGBA8888);
+     svgImage.fill(0);

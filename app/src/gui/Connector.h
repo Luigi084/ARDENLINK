@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QSize>
 #include <QObject>
 #include <QPointer>
 #include <QProcess>
@@ -34,15 +35,25 @@ signals:
     void finished(bool ok, const QString &message);
 
 private:
+    struct Target { QString address; int instance; };   // 1 = moteur principal, 2 = moitie droite (tuiles)
     void checkPaired();
     void pair();
+    void nextTarget();
+    void requestLayout();
     void launch();
+    void launchTiles();
+    QStringList streamArgs(const QString &address, const QString &resolution, bool windowed) const;
+    QString clientResolution() const;
     void fail(const QString &message);
     QProcess *runStream(const QStringList &args, int timeoutMs);
 
     QPointer<Signaling> m_sig;
     QString m_hostConn, m_session, m_hostName, m_address, m_pin;
     QJsonObject m_offer;
+    QList<Target> m_targets;
+    int m_targetIndex = 0;
+    bool m_tiles = false;
+    QSize m_tileScreen;            // definition de l'ecran du client en mode tuiles
     QPointer<QProcess> m_proc;
     QTimer m_timeout;
     bool m_done = false;

@@ -36,6 +36,7 @@ private:
     std::unique_ptr<Signaling> m_sig;
     HostInfo m_info;
     QTimer m_refresh;
+    std::unique_ptr<PairingApprover> m_pairing2;      // 2e moteur (mode tuiles)
     std::unique_ptr<PairingApprover> m_pairing;       // re-detection periodique (adresses IP qui changent, moteur lance/arrete)
 };
 

@@ -16,6 +16,8 @@ Agent::Agent(AgentConfig cfg, QObject *parent)
     m_api->setToken(m_cfg.hostToken);
     m_sig = std::make_unique<Signaling>(m_api->wsUrl(), m_cfg.hostToken);
     m_pairing = std::make_unique<PairingApprover>(m_cfg.streamUser, m_cfg.streamPassword);
+    // 2e moteur du mode tuiles : memes identifiants (fichier partage), API sur son propre port
+    m_pairing2 = std::make_unique<PairingApprover>(m_cfg.streamUser, m_cfg.streamPassword, streaming::kTileApiPort);
 
     connect(m_sig.get(), &Signaling::ready, this, [this](const QJsonObject &) {
         log::info(QStringLiteral("En ligne sur %1 (PC \"%2\")").arg(m_cfg.server, m_cfg.name));
@@ -97,9 +99,19 @@ void Agent::onConnectRequest(const QJsonObject &msg)
         {QStringLiteral("streaming_configured"), !m_cfg.streamUser.isEmpty()},
         {QStringLiteral("encoders"), m_info.encoders},
     };
+    // mode tuiles disponible : 2e moteur installe (ecrans plus larges que l'encodeur)
+    const bool tiles = !m_cfg.desktopUser.isEmpty() && streaming::tilesInstalled(m_cfg.desktopUser);
+    if (tiles)
+        offer.insert(QStringLiteral("tiles"), QJsonObject{{QStringLiteral("port"), streaming::kTileBasePort}});
+    if (!m_cfg.desktopUser.isEmpty())
+        streaming::clearTileSession(m_cfg.desktopUser);
     // nouvelle session a chaque connexion : l'ecran de l'hote prend la definition du client
-    m_pairing->closeRunningApp([this, from, session, offer]() {
-        m_sig->signal(from, session, offer);
+    m_pairing->closeRunningApp([this, from, session, offer, tiles]() {
+        if (!tiles) {
+            m_sig->signal(from, session, offer);
+            return;
+        }
+        m_pairing2->closeRunningApp([this, from, session, offer]() { m_sig->signal(from, session, offer); });
     });
 }
 
@@ -119,12 +131,29 @@ void Agent::onSignal(const QJsonObject &msg)
                                           {QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("PIN invalide")}});
             return;
         }
-        log::info(QStringLiteral("Appairage demande par \"%1\"").arg(name));
-        m_pairing->approve(pin, name, 45000, [this, from, session](bool ok, const QString &message) {
+        const int instance = payload.value(QStringLiteral("instance")).toInt(1);
+        log::info(QStringLiteral("Appairage demande par \"%1\" (moteur %2)").arg(name).arg(instance));
+        PairingApprover *approver = instance == 2 ? m_pairing2.get() : m_pairing.get();
+        approver->approve(pin, name, 45000, [this, from, session](bool ok, const QString &message) {
             log::info(QStringLiteral("Appairage : %1").arg(message));
             m_sig->signal(from, session, {{QStringLiteral("kind"), QStringLiteral("pair_result")},
                                           {QStringLiteral("ok"), ok}, {QStringLiteral("message"), message}});
         });
+        return;
+    }
+    if (kind == QLatin1String("layout_request")) {
+        // Mode tuiles : ecran de l'hote a la definition du client, coupe en deux zones de capture
+        const int w = payload.value(QStringLiteral("width")).toInt();
+        const int h = payload.value(QStringLiteral("height")).toInt();
+        QString out;
+        bool ok = false;
+        if (w >= 640 && w <= 16384 && h >= 480 && h <= 8640 && !m_cfg.desktopUser.isEmpty()) {
+            ok = streaming::runInSession(m_cfg.desktopUser, {streaming::modeScript(), QStringLiteral("--tiles"),
+                                         QString::number(w), QString::number(h)}, &out, 30000) == 0;
+        }
+        log::info(QStringLiteral("Mode tuiles %1x%2 : %3").arg(w).arg(h).arg(ok ? QStringLiteral("pret") : out.trimmed().right(300)));
+        m_sig->signal(from, session, {{QStringLiteral("kind"), QStringLiteral("layout_ready")}, {QStringLiteral("ok"), ok},
+                                      {QStringLiteral("message"), ok ? QString() : out.trimmed().right(300)}});
         return;
     }
     log::info(QStringLiteral("Signal recu : %1").arg(kind));

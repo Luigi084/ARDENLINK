@@ -1,5 +1,11 @@
 # Historique des versions d'ARDENLINK
 
+## 0.6.0 — 9 décembre 2026
+- **Mode tuiles** : un écran 5120 x 1440 (ou plus large que l'encodeur de l'hôte) est affiché en vraie définition. L'hôte passe son écran en 5120 x 1440, deux moteurs de streaming en filment chacun une moitié (2560 x 1440, sous la limite de 4096 pixels des Vega 64), et le client affiche les deux moitiés côte à côte, sans bord. Une seule souris passe d'une moitié à l'autre, le son sort une fois, le raccourci pour quitter ferme les deux.
+- Hôte : moteur de streaming ARDENLINK (Sunshine recompilé avec la zone de capture), installé et configuré par « Installer le moteur de streaming » ; 2e moteur (ports 49984-50010) et son appairage automatique.
+- Hôte : script d'adaptation de l'écran installé avec ARDENLINK (`/usr/libexec/ardenlink/ardenlink-mode`).
+- Client : Réglages → Client → « Mode tuiles » (Oui par défaut ; Non = définition réduite).
+
 ## 0.5.2 — 9 décembre 2026
 - Hôte : chaque connexion ouvre une nouvelle session (la session restée ouverte est fermée), pour que l'écran de l'hôte reprenne la définition du client qui se connecte.
 
