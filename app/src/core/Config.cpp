@@ -86,6 +86,36 @@ bool AgentConfig::save(const QString &path, QString *error) const
     return writePrivateJson(path, o, error);
 }
 
+QString AgentConfig::publicPath(const QString &configPath)
+{
+    const QFileInfo fi(configPath);
+    return fi.absolutePath() + QStringLiteral("/agent.pub.json");
+}
+
+bool AgentConfig::savePublic(const QString &configPath, QString *error) const
+{
+    QJsonObject o;
+    o[QStringLiteral("server")] = server;
+    o[QStringLiteral("device_id")] = deviceId;
+    o[QStringLiteral("name")] = name;
+    const QString path = publicPath(configPath);
+    if (!writePrivateJson(path, o, error))
+        return false;
+    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                QFileDevice::ReadGroup | QFileDevice::ReadOther);
+    return true;
+}
+
+AgentConfig AgentConfig::loadPublic(const QString &configPath)
+{
+    const auto o = readJson(publicPath(configPath), nullptr);
+    AgentConfig c;
+    c.server = o.value(QStringLiteral("server")).toString();
+    c.deviceId = o.value(QStringLiteral("device_id")).toString();
+    c.name = o.value(QStringLiteral("name")).toString();
+    return c;
+}
+
 // ---------- client ----------
 
 QString ClientConfig::defaultPath()

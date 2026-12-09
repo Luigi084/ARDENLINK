@@ -4,11 +4,11 @@
 |-------|------|
 | `ardenlink_core` | cœur commun : configuration, API, WebSocket (présence + signalisation), détection matérielle |
 | `ardenlinkd` | agent hôte, en service : garde le PC en ligne sur le compte, publie ses capacités, répond aux demandes de connexion |
-| `ardenlink` | interface (à venir) : connexion, liste des PC, connexion à un PC |
+| `ardenlink` | interface : connexion au compte, liste des PC en temps réel, **hébergement de ce PC sans terminal**, réglages (raccourcis façon Parsec), icône dans la barre des tâches |
 
 Qt 6.4 minimum.
 
-## Fedora : compiler et installer l'agent
+## Fedora : compiler et installer (version de développement)
 
 ```
 sudo dnf install -y git cmake ninja-build gcc-c++ qt6-qtbase-devel qt6-qtwebsockets-devel libva-utils pciutils
@@ -22,7 +22,16 @@ cmake --build ~/ARDENLINK/build
 sudo cmake --install ~/ARDENLINK/build
 ```
 
-Inscrire le PC sur ton compte (une seule fois), puis démarrer le service :
+Ensuite, **tout se fait depuis l'appli `ARDENLINK`** (menu des applications) :
+connexion au compte, puis **Héberger ce PC** : l'appli inscrit le PC, installe et démarre le service
+(le mot de passe administrateur est demandé dans une fenêtre, via polkit).
+L'appli se lance à l'ouverture de session, réduite dans la barre des tâches.
+
+Les paquets d'installation (RPM, installeur Windows) remplaceront ces commandes de compilation.
+
+### En ligne de commande (facultatif)
+
+Inscrire le PC sur ton compte, puis démarrer le service :
 
 ```
 sudo /usr/local/bin/ardenlinkd enroll --name "Supercalculateur"
@@ -41,6 +50,7 @@ Le chemin complet est nécessaire avec `sudo` : sous Fedora, `sudo` ne cherche p
 | `ardenlinkd run` | fait tourner l'agent (utilisé par le service) |
 | `ardenlinkd status` | état de l'inscription et du serveur |
 | `ardenlinkd info` | capacités détectées : GPU, encodeurs (vainfo), adresses |
+| `ardenlinkd install` / `uninstall` | utilisés par l'appli (via pkexec) : écrit la config et active le service / l'inverse |
 
 Configuration : `/etc/ardenlink/agent.json` (Linux, droits 600), `%ProgramData%\ARDENLINK\agent.json` (Windows).
 Le mot de passe n'est jamais enregistré : il sert une fois à obtenir le jeton propre au PC.

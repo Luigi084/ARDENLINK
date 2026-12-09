@@ -6,6 +6,8 @@
 //   ardenlinkd run                                   fait tourner l'agent (utilise par le service)
 //   ardenlinkd status                                etat de l'inscription et du serveur
 //   ardenlinkd info                                  capacites detectees (GPU, encodeurs, adresses)
+//   ardenlinkd install    (root, JSON sur stdin)     utilise par l'appli : ecrit la config et active le service
+//   ardenlinkd uninstall  (root)                     utilise par l'appli : arrete le service et efface la config
 
 #include "Agent.h"
 #include "Api.h"
@@ -16,6 +18,10 @@
 #include "Version.h"
 
 #include <QCommandLineParser>
+#include <QDir>
+#include <QFile>
+#include <QProcess>
+#include <QTextStream>
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -119,13 +125,127 @@ static int cmdEnroll(const QString &cfgPath, QString name, QString server)
     cfg.name = name;
     api.logout();   // le jeton client ne sert qu'a l'inscription ; l'agent n'utilise que le jeton du PC
 
-    if (!cfg.save(cfgPath, &err)) {
+    if (!cfg.save(cfgPath, &err) || !cfg.savePublic(cfgPath, &err)) {
         console::print(err);
         return 1;
     }
     console::print(QStringLiteral("PC \"%1\" inscrit sur le compte. Configuration : %2").arg(name, cfgPath));
     console::print(QStringLiteral("Demarre le service : sudo systemctl enable --now ardenlinkd"));
     return 0;
+}
+
+// ---------- installation du service (appelee par l'appli via pkexec, sans terminal) ----------
+
+static bool isRoot()
+{
+#ifdef Q_OS_WIN
+    return true;   // l'elevation est geree par l'appli (UAC)
+#else
+    return geteuid() == 0;
+#endif
+}
+
+static int systemctl(const QStringList &args)
+{
+    QProcess p;
+    p.start(QStringLiteral("systemctl"), args);
+    if (!p.waitForFinished(30000))
+        return -1;
+    return p.exitCode();
+}
+
+static int cmdInstall(const QString &cfgPath)
+{
+#ifdef Q_OS_LINUX
+    if (!isRoot()) {
+        console::print(QStringLiteral("install doit etre lance en root (l'appli passe par pkexec)."));
+        return 1;
+    }
+    // Donnees d'inscription fournies par l'appli sur l'entree standard (jamais en argument : visibles par ps).
+    QTextStream in(stdin);
+    const QByteArray raw = in.readAll().toUtf8();
+    const auto doc = QJsonDocument::fromJson(raw);
+    if (!doc.isObject()) {
+        console::print(QStringLiteral("JSON d'installation invalide"));
+        return 1;
+    }
+    const auto o = doc.object();
+    AgentConfig cfg;
+    cfg.server = o.value(QStringLiteral("server")).toString();
+    cfg.deviceId = o.value(QStringLiteral("device_id")).toString();
+    cfg.hostToken = o.value(QStringLiteral("host_token")).toString();
+    cfg.name = o.value(QStringLiteral("name")).toString();
+    if (!cfg.isEnrolled() || !cfg.hostToken.startsWith(QLatin1String("alh_")) ||
+        !cfg.server.startsWith(QLatin1String("http"))) {
+        console::print(QStringLiteral("Donnees d'installation incompletes"));
+        return 1;
+    }
+    QString err;
+    if (!cfg.save(cfgPath, &err) || !cfg.savePublic(cfgPath, &err)) {
+        console::print(err);
+        return 1;
+    }
+
+    // Service systemd pointant sur CE binaire (quel que soit le dossier d'installation).
+    const QString unitPath = QStringLiteral("/etc/systemd/system/ardenlinkd.service");
+    QFile unit(unitPath);
+    if (!unit.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        console::print(QStringLiteral("Ecriture impossible de %1").arg(unitPath));
+        return 1;
+    }
+    QTextStream u(&unit);
+    u << "[Unit]\n"
+         "Description=ARDENLINK - agent hote (Luigi Laplace)\n"
+         "After=network-online.target\n"
+         "Wants=network-online.target\n\n"
+         "[Service]\n"
+         "Type=simple\n"
+         "ExecStart=" << QCoreApplication::applicationFilePath() << " run\n"
+         "Restart=always\n"
+         "RestartSec=5\n"
+         "NoNewPrivileges=true\n"
+         "PrivateTmp=true\n"
+         "ProtectHome=true\n"
+         "ProtectSystem=full\n\n"
+         "[Install]\n"
+         "WantedBy=multi-user.target\n";
+    u.flush();
+    unit.close();
+
+    systemctl({QStringLiteral("daemon-reload")});
+    if (systemctl({QStringLiteral("enable"), QStringLiteral("ardenlinkd")}) != 0 ||
+        systemctl({QStringLiteral("restart"), QStringLiteral("ardenlinkd")}) != 0) {
+        console::print(QStringLiteral("Le service n'a pas pu etre demarre (voir : journalctl -u ardenlinkd)"));
+        return 1;
+    }
+    console::print(QStringLiteral("PC \"%1\" heberge, service actif.").arg(cfg.name));
+    return 0;
+#else
+    Q_UNUSED(cfgPath);
+    console::print(QStringLiteral("Installation du service : bientot disponible sur ce systeme."));
+    return 1;
+#endif
+}
+
+static int cmdUninstall(const QString &cfgPath)
+{
+#ifdef Q_OS_LINUX
+    if (!isRoot()) {
+        console::print(QStringLiteral("uninstall doit etre lance en root (l'appli passe par pkexec)."));
+        return 1;
+    }
+    systemctl({QStringLiteral("disable"), QStringLiteral("--now"), QStringLiteral("ardenlinkd")});
+    QFile::remove(QStringLiteral("/etc/systemd/system/ardenlinkd.service"));
+    systemctl({QStringLiteral("daemon-reload")});
+    QFile::remove(cfgPath);
+    QFile::remove(AgentConfig::publicPath(cfgPath));
+    console::print(QStringLiteral("Hebergement desactive sur ce PC."));
+    return 0;
+#else
+    Q_UNUSED(cfgPath);
+    console::print(QStringLiteral("Bientot disponible sur ce systeme."));
+    return 1;
+#endif
 }
 
 static int cmdRun(QCoreApplication &app, const QString &cfgPath)
@@ -167,7 +287,7 @@ int main(int argc, char *argv[])
     p.setApplicationDescription(QStringLiteral("ARDENLINK - agent hote (Luigi Laplace)"));
     p.addHelpOption();
     p.addVersionOption();
-    p.addPositionalArgument(QStringLiteral("commande"), QStringLiteral("enroll | run | status | info  (defaut : run)"));
+    p.addPositionalArgument(QStringLiteral("commande"), QStringLiteral("enroll | run | status | info | install | uninstall  (defaut : run)"));
     QCommandLineOption optName(QStringLiteral("name"), QStringLiteral("Nom du PC sur le compte."), QStringLiteral("nom"));
     QCommandLineOption optServer(QStringLiteral("server"), QStringLiteral("Adresse du serveur ARDENLINK."), QStringLiteral("url"));
     QCommandLineOption optConfig(QStringLiteral("config"), QStringLiteral("Fichier de configuration."), QStringLiteral("fichier"),
@@ -186,6 +306,10 @@ int main(int argc, char *argv[])
         return cmdStatus(cfgPath);
     if (cmd == QLatin1String("info"))
         return cmdInfo();
+    if (cmd == QLatin1String("install"))
+        return cmdInstall(cfgPath);
+    if (cmd == QLatin1String("uninstall"))
+        return cmdUninstall(cfgPath);
 
     console::print(QStringLiteral("Commande inconnue : %1").arg(cmd));
     p.showHelp(1);

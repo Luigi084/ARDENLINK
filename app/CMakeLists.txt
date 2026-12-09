@@ -11,7 +11,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Network WebSockets)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Network WebSockets Widgets)
 
 set(ARDENLINK_DEFAULT_SERVER "https://link.hpm-reprogrammation.com" CACHE STRING "Serveur ARDENLINK par defaut")
 
@@ -44,8 +44,25 @@ add_executable(ardenlinkd
 )
 target_link_libraries(ardenlinkd PRIVATE ardenlink_core)
 
+# ---------- interface ----------
+add_executable(ardenlink WIN32 MACOSX_BUNDLE
+    src/gui/main.cpp
+    src/gui/Theme.h          src/gui/Theme.cpp
+    src/gui/Hotkeys.h        src/gui/Hotkeys.cpp
+    src/gui/HotkeyEdit.h     src/gui/HotkeyEdit.cpp
+    src/gui/SettingsDialog.h src/gui/SettingsDialog.cpp
+    src/gui/LoginDialog.h    src/gui/LoginDialog.cpp
+    src/gui/MainWindow.h     src/gui/MainWindow.cpp
+    src/gui/HostSetup.h      src/gui/HostSetup.cpp
+    src/gui/Autostart.h      src/gui/Autostart.cpp
+)
+target_link_libraries(ardenlink PRIVATE ardenlink_core Qt6::Widgets)
+
 include(GNUInstallDirs)
-install(TARGETS ardenlinkd RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS ardenlinkd ardenlink RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)
+if(UNIX AND NOT APPLE)
+    install(FILES deploy/ardenlink.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+endif()
 if(UNIX AND NOT APPLE)
     install(FILES deploy/ardenlinkd.service DESTINATION lib/systemd/system)
 endif()

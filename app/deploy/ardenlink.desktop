@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ARDENLINK
+GenericName=Accès à distance
+Comment=Se connecter à ses PC à distance, à faible latence
+Exec=ardenlink
+Icon=network-workgroup
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=remote;desktop;parsec;streaming;bureau à distance;

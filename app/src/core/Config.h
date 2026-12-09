@@ -21,6 +21,12 @@ struct AgentConfig {
     static QString defaultPath();
     static AgentConfig load(const QString &path, QString *error = nullptr);
     bool save(const QString &path, QString *error = nullptr) const;
+
+    // Fichier public a cote de la config (sans le jeton, lisible par tous) : permet a l'appli
+    // de l'utilisateur de savoir si ce PC est heberge et sous quel identifiant.
+    static QString publicPath(const QString &configPath);
+    bool savePublic(const QString &configPath, QString *error = nullptr) const;
+    static AgentConfig loadPublic(const QString &configPath);
 };
 
 // Configuration du client (session de l'utilisateur).
