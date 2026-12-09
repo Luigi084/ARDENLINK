@@ -1,5 +1,8 @@
 # Historique des versions d'ARDENLINK
 
+## 0.6.6 — 9 décembre 2026
+- Mode tuiles : déplacer une fenêtre ou faire une sélection d'une moitié à l'autre ne bute plus au milieu de l'écran (bouton enfoncé hors de la moitié de départ : déplacement relatif transmis à l'hôte).
+
 ## 0.6.5 — 9 décembre 2026
 - Mode tuiles : l'agent pilote l'écran de l'hôte en prenant directement l'identité de l'utilisateur (« Failed to start transient service unit » corrigé).
 - Mode tuiles : les deux moitiés passent au-dessus de la barre des tâches de Windows.

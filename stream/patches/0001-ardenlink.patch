@@ -243,10 +243,10 @@ index d89bb1d..fe39d04 100644
 +    LiSendKeyboardEvent2(vkCtrl, KEY_ACTION_UP, 0, 0);
 +}
 diff --git a/app/streaming/input/mouse.cpp b/app/streaming/input/mouse.cpp
-index c5bd1fd..2d65314 100644
+index c5bd1fd..a5cc666 100644
 --- a/app/streaming/input/mouse.cpp
 +++ b/app/streaming/input/mouse.cpp
-@@ -157,7 +157,17 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+@@ -157,7 +157,26 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
                  m_PendingMouseButtonsAllUpOnVideoRegionLeave = false;
              }
          }
@@ -257,8 +257,17 @@ index c5bd1fd..2d65314 100644
 +        // a la jonction.
 +        static const bool s_Tiled = SDL_getenv("ARDENLINK_WINDOW") != nullptr;
 +        if (s_Tiled) {
++            const Uint32 held = SDL_GetMouseState(nullptr, nullptr);
 +            if (mouseInVideoRegion && SDL_GetMouseFocus() == m_Window) {
 +                LiSendMousePositionEvent((short)x, (short)y, dst.w, dst.h);
++            }
++            else if (held != 0 && (xrel != 0 || yrel != 0)) {
++                // Glisser (deplacement de fenetre, selection) commence dans cette moitie et
++                // continue dans l'autre : la souris reste a cette fenetre tant que le bouton
++                // est enfonce, et une position absolue serait bloquee a son bord. On envoie
++                // le deplacement relatif, qui fait traverser la jonction au curseur de l'hote ;
++                // l'autre moitie reprend la main au prochain mouvement apres le relachement.
++                LiSendMouseMoveEvent((short)xrel, (short)yrel);
 +            }
 +        }
 +        else if (mouseInVideoRegion || m_MouseWasInVideoRegion || m_PendingMouseButtonsAllUpOnVideoRegionLeave) {
