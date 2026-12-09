@@ -47,7 +47,9 @@ QString Connector::streamBinary()
 }
 
 // Réseau local d'abord : une adresse IPv4 de l'hôte dans le même sous-réseau /24 qu'une des nôtres.
-QString Connector::chooseAddress(const QStringList &addresses)
+// Sinon (connexion depuis l'extérieur) : son adresse IPv4 publique (redirections de ports sur sa box),
+// puis une adresse IPv6 publique, puis la première adresse annoncée.
+QString Connector::chooseAddress(const QStringList &addresses, const QString &publicV4)
 {
     QList<quint32> mine;
     for (const QHostAddress &a : QNetworkInterface::allAddresses())
@@ -62,11 +64,14 @@ QString Connector::chooseAddress(const QStringList &addresses)
                     return s;
             if (firstV4.isEmpty())
                 firstV4 = s;
-        } else if (a.protocol() == QAbstractSocket::IPv6Protocol && firstV6.isEmpty()) {
+        } else if (a.protocol() == QAbstractSocket::IPv6Protocol && firstV6.isEmpty() && !a.isLinkLocal()
+                   && !a.isUniqueLocalUnicast()) {
             firstV6 = s;
         }
     }
-    return !firstV4.isEmpty() ? firstV4 : firstV6;
+    if (!publicV4.isEmpty())
+        return publicV4;
+    return !firstV6.isEmpty() ? firstV6 : firstV4;
 }
 
 void Connector::start()
@@ -84,12 +89,14 @@ void Connector::start()
     QStringList addrs;
     for (const auto &a : m_offer.value(QStringLiteral("addresses")).toArray())
         addrs << a.toString();
-    m_address = chooseAddress(addrs);
+    const QString publicV4 = m_offer.value(QStringLiteral("public")).toObject().value(QStringLiteral("ipv4")).toString();
+    m_address = chooseAddress(addrs, publicV4);
     if (m_address.isEmpty()) {
         fail(QStringLiteral("%1 n'a communiqué aucune adresse joignable.").arg(m_hostName));
         return;
     }
-    log::info(QStringLiteral("Connexion à %1 via %2").arg(m_hostName, m_address));
+    log::info(QStringLiteral("Connexion à %1 via %2%3").arg(m_hostName, m_address,
+              m_address == publicV4 ? QStringLiteral(" (depuis l'extérieur)") : QString()));
 
     // Mode tuiles : écran plus large que ce que l'encodeur de l'hôte sait faire (Vega : 4096),
     // hôte sans AV1 mais avec un 2e moteur -> deux moitiés côte à côte, une par moteur.

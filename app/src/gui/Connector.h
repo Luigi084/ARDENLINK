@@ -28,7 +28,7 @@ public:
     void onSignal(const QJsonObject &payload);     // pair_result de l'agent
 
     static QString streamBinary();
-    static QString chooseAddress(const QStringList &addresses);
+    static QString chooseAddress(const QStringList &addresses, const QString &publicV4 = {});
 
 signals:
     void status(const QString &text);

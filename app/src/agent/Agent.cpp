@@ -2,7 +2,9 @@
 #include "Agent.h"
 #include "Log.h"
 
+#include <QHostAddress>
 #include <QJsonArray>
+#include <QProcess>
 #include <algorithm>
 
 namespace ardenlink {
@@ -31,6 +33,13 @@ Agent::Agent(AgentConfig cfg, QObject *parent)
         emit finished(2);
     });
     connect(m_sig.get(), &Signaling::message, this, &Agent::onMessage);
+
+    // Adresse IPv4 publique, vue par Cloudflare devant le serveur ARDENLINK (/cdn-cgi/trace) ;
+    // relue toutes les 10 minutes (adresse dynamique possible).
+    m_publicTimer.setInterval(10 * 60 * 1000);
+    connect(&m_publicTimer, &QTimer::timeout, this, &Agent::refreshPublicAddress);
+    QTimer::singleShot(0, this, &Agent::refreshPublicAddress);
+    m_publicTimer.start();
 
     m_refresh.setInterval(kRefreshMs);
     connect(&m_refresh, &QTimer::timeout, this, [this] {
@@ -101,6 +110,9 @@ void Agent::onConnectRequest(const QJsonObject &msg)
         {QStringLiteral("streaming_configured"), !m_cfg.streamUser.isEmpty()},
         {QStringLiteral("encoders"), m_info.encoders},
     };
+    // connexion depuis l'exterieur : adresse IPv4 publique (redirections de ports sur la box)
+    if (!m_publicV4.isEmpty())
+        offer.insert(QStringLiteral("public"), QJsonObject{{QStringLiteral("ipv4"), m_publicV4}});
     // mode tuiles disponible : 2e moteur installe (ecrans plus larges que l'encodeur)
     const bool tiles = !m_cfg.desktopUser.isEmpty() && streaming::tilesInstalled(m_cfg.desktopUser);
     if (tiles)
@@ -115,6 +127,38 @@ void Agent::onConnectRequest(const QJsonObject &msg)
         }
         m_pairing2->closeRunningApp([this, from, session, offer]() { m_sig->signal(from, session, offer); });
     });
+}
+
+void Agent::refreshPublicAddress()
+{
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p](int code, QProcess::ExitStatus st) {
+        p->deleteLater();
+        if (st != QProcess::NormalExit || code != 0)
+            return;
+        for (const QString &line : QString::fromUtf8(p->readAllStandardOutput()).split(QLatin1Char('\n'))) {
+            if (!line.startsWith(QLatin1String("ip=")))
+                continue;
+            const QHostAddress a(line.mid(3).trimmed());
+            if (a.protocol() != QAbstractSocket::IPv4Protocol || a.isLoopback())
+                return;
+            // adresse privee ou CGNAT : pas joignable depuis l'exterieur
+            const quint32 v = a.toIPv4Address();
+            if ((v >> 24) == 10 || (v >> 20) == 0xAC1 || (v >> 16) == 0xC0A8 || (v >> 22) == (100u << 2 | 1u))
+                return;
+            const QString ip = a.toString();
+            if (ip != m_publicV4) {
+                m_publicV4 = ip;
+                log::info(QStringLiteral("Adresse publique : %1").arg(ip));
+            }
+            return;
+        }
+    });
+    QString base = m_cfg.server;
+    while (base.endsWith(QLatin1Char('/')))
+        base.chop(1);
+    p->start(QStringLiteral("curl"), {QStringLiteral("-4"), QStringLiteral("-fsS"), QStringLiteral("--max-time"),
+                                      QStringLiteral("10"), base + QStringLiteral("/cdn-cgi/trace")});
 }
 
 void Agent::onSignal(const QJsonObject &msg)

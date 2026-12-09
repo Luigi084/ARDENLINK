@@ -1,5 +1,8 @@
 # Historique des versions d'ARDENLINK
 
+## 0.6.4 — 9 décembre 2026
+- **Connexion depuis l'extérieur (étage 1)** : l'hôte annonce son adresse IPv4 publique ; hors du réseau local, le client s'y connecte. Il faut rediriger les ports des moteurs sur la box de l'hôte (voir docs/CONNEXION_EXTERIEURE.md).
+
 ## 0.6.3 — 9 décembre 2026
 - Mode tuiles : la souris passe proprement d'une moitié à l'autre. Seule la fenêtre sous le curseur envoie sa position (la fenêtre quittée renvoyait une position collée à son bord : allers-retours et curseur bloqué à la jonction).
 - Moteur (révision 2) : le curseur est dessiné au bon endroit dans la moitié droite (il était invisible à droite et dupliqué quand on revenait à gauche).
