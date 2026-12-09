@@ -197,11 +197,13 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
     //    sinon celui du depot COPR officiel de LizardByte (« beta » suit les nouvelles versions de Fedora)
     {
         QProcess q;
-        q.start(QStringLiteral("rpm"), {QStringLiteral("-q"), QStringLiteral("--qf"), QStringLiteral("%{RELEASE}"), QStringLiteral("Sunshine")});
+        q.start(QStringLiteral("rpm"), {QStringLiteral("-q"), QStringLiteral("Sunshine")});
         q.waitForFinished(30000);
-        const bool ours = q.exitCode() == 0 && QString::fromUtf8(q.readAllStandardOutput()).contains(QLatin1String("ardenlink"));
-        if (!ours) {
-            const QString url = moteurRpmUrl(log);
+        const QString installed = q.exitCode() == 0 ? QString::fromUtf8(q.readAllStandardOutput()).trimmed() : QString();
+        const QString url = moteurRpmUrl(log);
+        // installe si absent, si c'est le paquet officiel, ou si une nouvelle compilation ARDENLINK existe
+        const bool upToDate = !installed.isEmpty() && url.endsWith(QLatin1Char('/') + installed + QStringLiteral(".rpm"));
+        if (!upToDate) {
             if (!url.isEmpty()) {
                 log::info(QStringLiteral("Installation du moteur de streaming ARDENLINK..."));
                 if (run(QStringLiteral("dnf"), {QStringLiteral("install"), QStringLiteral("-y"), url}, log) == 0) {

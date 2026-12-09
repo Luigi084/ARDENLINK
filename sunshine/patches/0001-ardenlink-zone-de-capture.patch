@@ -1,5 +1,5 @@
 diff --git a/src/platform/linux/kmsgrab.cpp b/src/platform/linux/kmsgrab.cpp
-index 4119755..61c00b4 100644
+index 4119755..8e953d3 100644
 --- a/src/platform/linux/kmsgrab.cpp
 +++ b/src/platform/linux/kmsgrab.cpp
 @@ -7,6 +7,7 @@
@@ -10,7 +10,7 @@ index 4119755..61c00b4 100644
  #include <future>
  #include <ranges>
  #include <stdexcept>
-@@ -1178,6 +1179,31 @@ namespace platf {
+@@ -1178,6 +1179,33 @@ namespace platf {
          offset_y = viewport.offset_y;
          output_name = viewport.output_name;
  
@@ -26,6 +26,8 @@ index 4119755..61c00b4 100644
 +              const double sy = logical_height > 0 ? (double) logical_height / height : 1.0;
 +              img_offset_x += cx;
 +              img_offset_y += cy;
++              ardenlink_crop_x = cx;
++              ardenlink_crop_y = cy;
 +              offset_x += (int) (cx * sx);
 +              offset_y += (int) (cy * sy);
 +              width = cw;
@@ -42,3 +44,24 @@ index 4119755..61c00b4 100644
          plane_id = plane->plane_id;
          crtc_id = plane->crtc_id;
          crtc_index = card.get_crtc_index_by_id(plane->crtc_id);
+@@ -1593,6 +1621,8 @@ namespace platf {
+       int img_width;  ///< Img width.
+       int img_height;  ///< Img height.
+       int img_offset_x;  ///< Img offset x.
++      int ardenlink_crop_x = 0;  ///< ARDENLINK : decalage de la zone de capture (mode tuiles).
++      int ardenlink_crop_y = 0;  ///< ARDENLINK : decalage de la zone de capture (mode tuiles).
+       int img_offset_y;  ///< Img offset y.
+ 
+       kms::empty_plane_timer_t empty_plane_timer {250ms};  ///< Reinitializes capture once the captured plane stays empty.
+@@ -2015,8 +2045,9 @@ namespace platf {
+             img->serial = captured_cursor.serial;
+           }
+ 
+-          img->x = captured_cursor.x;
+-          img->y = captured_cursor.y;
++          // ARDENLINK : curseur place dans la zone capturee (mode tuiles), pas dans l'ecran entier
++          img->x = captured_cursor.x - ardenlink_crop_x;
++          img->y = captured_cursor.y - ardenlink_crop_y;
+           img->src_w = captured_cursor.src_w;
+           img->src_h = captured_cursor.src_h;
+           img->width = captured_cursor.dst_w;

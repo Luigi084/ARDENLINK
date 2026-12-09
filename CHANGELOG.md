@@ -2,6 +2,8 @@
 
 ## 0.6.3 — 9 décembre 2026
 - Mode tuiles : la souris passe proprement d'une moitié à l'autre. Seule la fenêtre sous le curseur envoie sa position (la fenêtre quittée renvoyait une position collée à son bord : allers-retours et curseur bloqué à la jonction).
+- Moteur (révision 2) : le curseur est dessiné au bon endroit dans la moitié droite (il était invisible à droite et dupliqué quand on revenait à gauche).
+- Hôte : « Mettre à jour le moteur » installe aussi les nouvelles compilations du moteur ARDENLINK.
 
 ## 0.6.2 — 9 décembre 2026
 - Mode tuiles : l'écran de l'hôte est piloté depuis la session de l'utilisateur (systemd-run --user), avec tout son environnement graphique (« aucun écran » corrigé).
