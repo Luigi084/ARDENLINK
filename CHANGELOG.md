@@ -1,5 +1,10 @@
 # Historique des versions d'ARDENLINK
 
+## 0.5.1 — 9 décembre 2026
+- Raccourci pour quitter (Ctrl+Alt+à) corrigé sous Windows avec un clavier AZERTY : les touches de la rangée des chiffres sont reconnues selon la disposition du clavier.
+- Écran 5120 x 1440 et hôte sans encodeur AV1 (ex. Vega 64) : la résolution est réduite automatiquement en gardant les proportions (3840 x 1080) au lieu d'afficher « Aucune vidéo reçue ».
+- Hôte Linux : capture d'écran KMS imposée (la capture Wayland ne fonctionne pas sous KDE).
+
 ## 0.5.0 — 9 décembre 2026
 - **ARDENLINK pour Windows** : installeur en français (ARDENLINK-0.5.0-setup.exe), affichage du PC distant inclus, lancement automatique réduit dans la barre des tâches, mises à jour automatiques.
 - L'icône de Sunshine n'apparaît plus dans la barre des tâches de l'hôte : ARDENLINK est la seule appli visible.

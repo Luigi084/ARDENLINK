@@ -175,6 +175,24 @@ void Connector::launch()
             res = QStringLiteral("1920x1080");
         }
     }
+    // Les encodeurs sans AV1 (ex. Vega : VCE 4.0) s'arrêtent à 4096 pixels de large :
+    // on garde les proportions de l'écran et on réduit (5120x1440 -> 3840x1080).
+    bool hostHasAv1 = false;
+    for (const auto &e : m_offer.value(QStringLiteral("encoders")).toArray())
+        hostHasAv1 |= e.toString().compare(QLatin1String("av1"), Qt::CaseInsensitive) == 0;
+    if (!hostHasAv1) {
+        const QStringList wh = res.split(QLatin1Char('x'));
+        int w = wh.value(0).toInt(), h = wh.value(1).toInt();
+        if (w > 4096 && h > 0) {
+            while (w > 4096) {
+                w = w * 3 / 4;
+                h = h * 3 / 4;
+            }
+            w &= ~1;
+            h &= ~1;
+            res = QStringLiteral("%1x%2").arg(w).arg(h);
+        }
+    }
     args << QStringLiteral("--resolution") << res;
     args << QStringLiteral("--fps") << st.value(QStringLiteral("client/fps"), QStringLiteral("60")).toString();
 

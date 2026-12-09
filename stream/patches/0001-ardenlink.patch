@@ -103,10 +103,24 @@ index 5a7b5f9..f55c587 100644
      SDL_TouchFingerEvent m_LastTouchUpEvent;
      SDL_TimerID m_LongPressTimer;
 diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
-index d89bb1d..120c48b 100644
+index d89bb1d..fe39d04 100644
 --- a/app/streaming/input/keyboard.cpp
 +++ b/app/streaming/input/keyboard.cpp
-@@ -192,6 +192,11 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
+@@ -6,6 +6,13 @@
+ #include <string.h>
+ #include <utility>
+ 
++#ifdef _WIN32
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#endif
++
+ #define VK_0 0x30
+ #define VK_A 0x41
+ 
+@@ -192,6 +199,11 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
      char flags;
      bool shouldNotConvertToScanCodeOnServer = false;
  
@@ -118,7 +132,7 @@ index d89bb1d..120c48b 100644
      if (event->repeat) {
          // Ignore repeat key down events
          SDL_assert(event->state == SDL_PRESSED);
-@@ -540,3 +545,62 @@ void SdlInputHandler::raiseAllKeys()
+@@ -540,3 +552,81 @@ void SdlInputHandler::raiseAllKeys()
  
      m_KeysDown.clear();
  }
@@ -132,6 +146,24 @@ index d89bb1d..120c48b 100644
 +    if (mod & KMOD_SHIFT) out |= KMOD_SHIFT;
 +    if (mod & KMOD_GUI) out |= KMOD_GUI;
 +    return out;
++}
++
++// Sous Windows, SDL renvoie toujours 0-9 pour la rangee des chiffres, quelle que soit
++// la disposition : sur un clavier AZERTY, la touche « à » arrive comme SDLK_0.
++// On retrouve le caractere imprime sur la touche avec la disposition active.
++static SDL_Keycode layoutKeyCode(const SDL_Keysym& ks)
++{
++#ifdef _WIN32
++    if (ks.sym >= SDLK_0 && ks.sym <= SDLK_9) {
++        const UINT ch = MapVirtualKeyW((UINT)ks.sym, MAPVK_VK_TO_CHAR) & 0x7FFF;
++        if (ch != 0) {
++            wchar_t w = (wchar_t)ch;
++            CharLowerBuffW(&w, 1);
++            return (SDL_Keycode)w;
++        }
++    }
++#endif
++    return ks.sym;
 +}
 +
 +bool SdlInputHandler::handleArdenlinkCombo(SDL_KeyboardEvent* event)
@@ -152,7 +184,8 @@ index d89bb1d..120c48b 100644
 +            continue;
 +        }
 +        // d'abord la touche telle qu'imprimee (disposition du clavier), puis la touche physique
-+        const bool hit = (c.keyCode != 0 && event->keysym.sym == c.keyCode) ||
++        const bool hit = (c.keyCode != 0 && (event->keysym.sym == c.keyCode ||
++                                             layoutKeyCode(event->keysym) == c.keyCode)) ||
 +                         (c.scanCode != 0 && event->keysym.scancode == c.scanCode);
 +        if (!hit) {
 +            continue;
