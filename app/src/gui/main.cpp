@@ -12,11 +12,15 @@
 #include "LoginDialog.h"
 #include "MainWindow.h"
 #include "Theme.h"
+#include "Updater.h"
 #include "Version.h"
 
 #include <QAction>
+#include <cstdio>
 #include <QApplication>
+#include <QLibraryInfo>
 #include <QLocalServer>
+#include <QTranslator>
 #include <QLocalSocket>
 #include <QMenu>
 #include <QMessageBox>
@@ -58,6 +62,12 @@ public:
         }
 
         setupTray();
+        m_updater = new Updater(nullptr, this);
+        connect(m_updater, &Updater::updateAvailable, this, [this](const QString &v) {
+            if (m_tray)
+                m_tray->showMessage(QStringLiteral("ARDENLINK"), QStringLiteral("Mise à jour %1 disponible.").arg(v));
+        });
+        m_updater->startPeriodicChecks();
         return openSession(!m_startHidden);
     }
 
@@ -164,6 +174,7 @@ private:
     QLocalServer m_server;
     QSystemTrayIcon *m_tray = nullptr;
     QAction *m_hostAction = nullptr;
+    Updater *m_updater = nullptr;
     QPointer<MainWindow> m_window;
 };
 
@@ -171,6 +182,13 @@ private:
 
 int main(int argc, char *argv[])
 {
+    for (int i = 1; i < argc; ++i) {
+        if (qstrcmp(argv[i], "--version") == 0) {
+            printf("ardenlink %s\n", kVersion);
+            return 0;
+        }
+    }
+
     QApplication app(argc, argv);
     QApplication::setOrganizationName(QStringLiteral("ARDENLINK"));
     QApplication::setApplicationName(QStringLiteral("ARDENLINK"));
@@ -178,6 +196,11 @@ int main(int argc, char *argv[])
     QApplication::setDesktopFileName(QStringLiteral("ardenlink"));
     QApplication::setWindowIcon(theme::appIcon());
     theme::apply(app);
+
+    // boutons standard de Qt (OK, Annuler, Oui, Non…) en français
+    QTranslator qtFr;
+    if (qtFr.load(QLocale(), QStringLiteral("qtbase"), QStringLiteral("_"), QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
+        app.installTranslator(&qtFr);
 
     const bool startHidden = app.arguments().contains(QStringLiteral("--tray"));
 

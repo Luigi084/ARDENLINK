@@ -1,0 +1,103 @@
+# ARDENLINK - compilation et publication automatique (Luigi Laplace)
+#
+# A chaque push sur main :
+#   - compile le paquet RPM Fedora et verifie le serveur ;
+#   - si la version de app/CMakeLists.txt n'est pas encore publiee : cree l'etiquette vX.Y.Z
+#     et la version GitHub avec le paquet. Les appli ARDENLINK installees la proposent alors en mise a jour.
+# Un push sans changement de numero ne fait que compiler.
+
+name: Compilation et publication
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -n 's/^project(ARDENLINK VERSION \([0-9.]*\).*/\1/p' app/CMakeLists.txt)
+          test -n "$VERSION" || { echo "Version introuvable dans app/CMakeLists.txt"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" != "pull_request" ] && [ "${{ github.ref }}" = "refs/heads/main" ] \
+             && ! gh release view "v$VERSION" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "Version $VERSION : sera publiee"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Version $VERSION : deja publiee (ou pas sur main), compilation seule"
+          fi
+
+  fedora:
+    needs: version
+    runs-on: ubuntu-latest
+    container: fedora:45
+    steps:
+      - name: Outils de compilation
+        run: dnf install -y git cmake ninja-build gcc-c++ rpm-build qt6-qtbase-devel qt6-qtwebsockets-devel
+      - uses: actions/checkout@v4
+      - name: Compilation
+        run: |
+          cmake -S app -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build
+      - name: Verification rapide
+        run: |
+          ./build/ardenlinkd --version
+          QT_QPA_PLATFORM=offscreen ./build/ardenlink --version
+      - name: Paquet RPM
+        run: cd build && cpack -G RPM
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm
+          path: build/ardenlink-*.rpm
+
+  serveur:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verification du serveur
+        run: |
+          pip install -q ./server
+          python -m compileall -q server/ardenlink_server
+          ARDENLINK_DB=/tmp/t.db python -c "from ardenlink_server.main import app; print('serveur OK', app.version)"
+
+  publication:
+    needs: [version, fedora, serveur]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpm
+          path: dist
+      - name: Notes de version (CHANGELOG.md)
+        env:
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          awk -v v="## $V" 'index($0, v) == 1 {f=1; next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          test -s notes.md || echo "Version $V" > notes.md
+          cat notes.md
+      - name: Publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "v$V" dist/*.rpm --repo "${{ github.repository }}" \
+             --title "ARDENLINK $V" --notes-file notes.md --target "$GITHUB_SHA"

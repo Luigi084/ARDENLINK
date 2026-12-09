@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(ARDENLINK VERSION 0.1.0 LANGUAGES CXX
+project(ARDENLINK VERSION 0.2.0 LANGUAGES CXX
         DESCRIPTION "ARDENLINK - acces a distance a faible latence entre ses PC (Luigi Laplace)")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -55,14 +55,36 @@ add_executable(ardenlink WIN32 MACOSX_BUNDLE
     src/gui/MainWindow.h     src/gui/MainWindow.cpp
     src/gui/HostSetup.h      src/gui/HostSetup.cpp
     src/gui/Autostart.h      src/gui/Autostart.cpp
+    src/gui/Updater.h        src/gui/Updater.cpp
 )
 target_link_libraries(ardenlink PRIVATE ardenlink_core Qt6::Widgets)
 
 include(GNUInstallDirs)
 install(TARGETS ardenlinkd ardenlink RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)
 if(UNIX AND NOT APPLE)
+    # le service pointe sur le binaire installe (/usr/bin pour le RPM, /usr/local/bin en compilation locale)
+    configure_file(deploy/ardenlinkd.service.in ${CMAKE_CURRENT_BINARY_DIR}/ardenlinkd.service @ONLY)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/ardenlinkd.service DESTINATION lib/systemd/system)
     install(FILES deploy/ardenlink.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES deploy/ardenlink.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 endif()
-if(UNIX AND NOT APPLE)
-    install(FILES deploy/ardenlinkd.service DESTINATION lib/systemd/system)
-endif()
+
+# ---------- paquet RPM (Fedora) : cpack -G RPM ----------
+set(CPACK_PACKAGE_NAME "ardenlink")
+set(CPACK_PACKAGE_VENDOR "Luigi Laplace")
+set(CPACK_PACKAGE_CONTACT "Luigi Laplace")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "ARDENLINK - acces a distance a faible latence entre ses PC")
+set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/../LICENSE")
+set(CPACK_RPM_PACKAGE_LICENSE "GPL-3.0-or-later")
+set(CPACK_RPM_PACKAGE_URL "https://github.com/Luigi084/ARDENLINK")
+set(CPACK_RPM_PACKAGE_GROUP "Applications/Internet")
+set(CPACK_RPM_PACKAGE_RELEASE "1")
+set(CPACK_RPM_FILE_NAME "ardenlink-${PROJECT_VERSION}-1.x86_64.rpm")
+set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtbase-gui >= 6.4, qt6-qtwebsockets >= 6.4, qt6-qttranslations, polkit, pciutils, libva-utils")
+set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE "${CMAKE_CURRENT_SOURCE_DIR}/deploy/rpm-post.sh")
+set(CPACK_RPM_PRE_UNINSTALL_SCRIPT_FILE "${CMAKE_CURRENT_SOURCE_DIR}/deploy/rpm-preun.sh")
+set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+    /usr/lib/systemd /usr/lib/systemd/system /usr/share/icons /usr/share/icons/hicolor
+    /usr/share/icons/hicolor/scalable /usr/share/icons/hicolor/scalable/apps /usr/share/applications)
+include(CPack)

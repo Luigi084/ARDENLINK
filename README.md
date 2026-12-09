@@ -12,6 +12,28 @@ Accès à distance à faible latence entre tes PC, comme Parsec, mais aussi **so
 
 > État : en développement. Serveur de comptes, agent hôte `ardenlinkd` et interface `ardenlink` (compte, liste des PC en temps réel, hébergement en un clic, barre des tâches, raccourcis) fonctionnent. Prochaine étape : moteur de streaming et tunnel pair à pair.
 
+## Aperçu
+
+| ![Liste des PC](docs/images/liste-des-pc.png) |
+|:--:|
+| **Tous tes PC sur une fenêtre**, à jour en temps réel : en ligne ou non, système, GPU, encodeurs disponibles. Un clic pour se connecter. |
+
+| ![Raccourcis](docs/images/raccourcis.png) | ![Héberger ce PC](docs/images/hote.png) |
+|:--:|:--:|
+| **Raccourcis configurables** comme dans Parsec, enregistrés par touche physique (valables quelle que soit la disposition du clavier). | **Héberger ce PC en un clic**, sans terminal ; lancement automatique, réduit dans la barre des tâches. |
+
+## Installer
+
+**Fedora** : télécharge le paquet `.rpm` de la [dernière version](https://github.com/Luigi084/ARDENLINK/releases/latest) et ouvre-le (Discover), ou :
+
+```
+sudo dnf install ./ardenlink-*.x86_64.rpm
+```
+
+Les mises à jour sont ensuite proposées par l'appli elle-même.
+
+**Windows, macOS, Android** : à venir.
+
 ## Organisation du dépôt
 
 | Dossier   | Contenu |

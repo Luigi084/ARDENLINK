@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/ardenlinkd run
+ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/ardenlinkd run
 Restart=always
 RestartSec=5
 # Phase 1 : l'agent ne fait que du reseau et de la detection materielle.

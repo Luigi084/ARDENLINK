@@ -14,6 +14,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -81,6 +82,7 @@ MainWindow::MainWindow(ClientConfig cfg, QString cfgPath, QWidget *parent)
 
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setWidget(listWidget);
 
     auto *central = new QWidget;
@@ -245,6 +247,26 @@ void MainWindow::rebuildList()
         m_list->insertWidget(pos++, makeCard(d));
 }
 
+// "2x Vega 10 XL/XT [Radeon RX Vega 56/64]" -> "2x Radeon RX Vega 56/64" (nom commercial entre crochets)
+static QString shortGpu(const QString &gpu)
+{
+    QStringList out;
+    for (QString part : gpu.split(QStringLiteral(" + "))) {
+        QString prefix;
+        static const QRegularExpression count(QStringLiteral("^(\\d+x )"));
+        const auto m = count.match(part);
+        if (m.hasMatch()) {
+            prefix = m.captured(1);
+            part.remove(0, prefix.size());
+        }
+        const int a = part.lastIndexOf(QLatin1Char('[')), b = part.lastIndexOf(QLatin1Char(']'));
+        if (a >= 0 && b > a)
+            part = part.mid(a + 1, b - a - 1);
+        out << prefix + part.trimmed();
+    }
+    return out.join(QStringLiteral(" + "));
+}
+
 static QString encodersText(const QJsonObject &info)
 {
     QStringList codecs;
@@ -277,11 +299,12 @@ QFrame *MainWindow::makeCard(const QJsonObject &dev)
     name->setStyleSheet(QStringLiteral("font-size:12.5pt; font-weight:600;"));
 
     QString sub = dev.value(QStringLiteral("os")).toString();
-    const QString gpu = dev.value(QStringLiteral("gpu")).toString();
+    const QString gpu = shortGpu(dev.value(QStringLiteral("gpu")).toString());
     if (!gpu.isEmpty())
         sub += QStringLiteral("  ·  ") + gpu;
     auto *details = new QLabel(sub);
     details->setObjectName(QStringLiteral("muted"));
+    details->setWordWrap(true);
 
     QString state;
     if (online) {

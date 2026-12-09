@@ -3,6 +3,7 @@
 #include "Autostart.h"
 #include "HostSetup.h"
 #include "HotkeyEdit.h"
+#include "Updater.h"
 #include "Version.h"
 
 #include <QCheckBox>
@@ -278,6 +279,12 @@ QWidget *SettingsDialog::buildAccountTab(const QString &email, const QString &se
     f->addRow(QStringLiteral("Compte"), new QLabel(email));
     f->addRow(QStringLiteral("Serveur"), new QLabel(server));
     f->addRow(QStringLiteral("Version"), new QLabel(QString::fromUtf8(kVersion)));
+    auto *check = new QPushButton(QStringLiteral("Rechercher les mises à jour"));
+    connect(check, &QPushButton::clicked, this, [] {
+        if (Updater::instance())
+            Updater::instance()->checkNow(true);
+    });
+    f->addRow(QString(), check);
     auto *logout = new QPushButton(QStringLiteral("Se déconnecter"));
     connect(logout, &QPushButton::clicked, this, [this] {
         emit logoutRequested();

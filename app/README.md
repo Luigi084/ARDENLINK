@@ -8,7 +8,9 @@
 
 Qt 6.4 minimum.
 
-## Fedora : compiler et installer (version de développement)
+## Fedora : compiler soi-même (développement)
+
+Pour simplement installer ARDENLINK, prends le paquet `.rpm` des [versions publiées](https://github.com/Luigi084/ARDENLINK/releases). Paquet local : `cmake -S app -B build -DCMAKE_INSTALL_PREFIX=/usr && cmake --build build && (cd build && cpack -G RPM)`.
 
 ```
 sudo dnf install -y git cmake ninja-build gcc-c++ qt6-qtbase-devel qt6-qtwebsockets-devel libva-utils pciutils
