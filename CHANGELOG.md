@@ -1,5 +1,9 @@
 # Historique des versions d'ARDENLINK
 
+## 0.6.5 — 9 décembre 2026
+- Mode tuiles : l'agent pilote l'écran de l'hôte en prenant directement l'identité de l'utilisateur (« Failed to start transient service unit » corrigé).
+- Mode tuiles : les deux moitiés passent au-dessus de la barre des tâches de Windows.
+
 ## 0.6.4 — 9 décembre 2026
 - **Connexion depuis l'extérieur (étage 1)** : l'hôte annonce son adresse IPv4 publique ; hors du réseau local, le client s'y connecte. Il faut rediriger les ports des moteurs sur la box de l'hôte (voir docs/CONNEXION_EXTERIEURE.md).
 

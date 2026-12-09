@@ -266,7 +266,7 @@ index c5bd1fd..2d65314 100644
          }
  
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 33d6163..03511e2 100644
+index 33d6163..f0f4ec8 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1875,7 +1875,7 @@ void Session::exec()
@@ -278,7 +278,7 @@ index 33d6163..03511e2 100644
  #endif
  
      m_Window = SDL_CreateWindow(windowName.c_str(),
-@@ -1910,6 +1910,21 @@ void Session::exec()
+@@ -1910,6 +1910,23 @@ void Session::exec()
  
      m_InputHandler->setWindow(m_Window);
  
@@ -293,6 +293,8 @@ index 33d6163..03511e2 100644
 +            SDL_SetWindowResizable(m_Window, SDL_FALSE);
 +            SDL_SetWindowSize(m_Window, tw, th);
 +            SDL_SetWindowPosition(m_Window, tx, ty);
++            // au-dessus de la barre des taches (Windows) et des panneaux du bureau local
++            SDL_SetWindowAlwaysOnTop(m_Window, SDL_TRUE);
 +            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "ARDENLINK : tuile %dx%d a %d,%d", tw, th, tx, ty);
 +        }
 +    }

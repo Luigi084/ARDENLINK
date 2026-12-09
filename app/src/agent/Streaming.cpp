@@ -18,6 +18,7 @@
 #include <QTimer>
 
 #ifndef Q_OS_WIN
+#  include <grp.h>
 #  include <pwd.h>
 #  include <unistd.h>
 #endif
@@ -140,15 +141,54 @@ QString modeScript()
 int runInSession(const QString &desktopUser, const QStringList &command, QString *log, int timeoutMs)
 {
 #ifdef Q_OS_LINUX
-    if (desktopUser.isEmpty() || command.isEmpty())
+    const UserInfo u = userInfo(desktopUser);
+    if (!u.ok || command.isEmpty())
         return -1;
-    // Lance la commande dans le gestionnaire systemd de l'utilisateur : elle y trouve tout
-    // l'environnement de la session graphique (WAYLAND_DISPLAY, bus D-Bus, HOME...), comme Sunshine.
-    QStringList args{QStringLiteral("--user"), QStringLiteral("-M"), desktopUser + QStringLiteral("@"),
-                     QStringLiteral("--quiet"), QStringLiteral("--wait"), QStringLiteral("--pipe"),
-                     QStringLiteral("--collect"), QStringLiteral("--")};
-    args << command;
-    return run(QStringLiteral("systemd-run"), args, log, timeoutMs);
+    const QString runtime = QStringLiteral("/run/user/%1").arg(u.uid);
+    // le socket Wayland de la session (wayland-0, wayland-1...)
+    QString wayland;
+    for (const QString &n : QDir(runtime).entryList({QStringLiteral("wayland-*")}, QDir::System | QDir::Files | QDir::Hidden))
+        if (!n.endsWith(QLatin1String(".lock"))) {
+            wayland = n;
+            break;
+        }
+    // Lance la commande directement sous l'identite de l'utilisateur, avec l'environnement de sa
+    // session graphique (pas de PAM ni de bus systemd : fiable depuis le service de l'agent).
+    QProcessEnvironment env;
+    env.insert(QStringLiteral("HOME"), u.home);
+    env.insert(QStringLiteral("USER"), desktopUser);
+    env.insert(QStringLiteral("LOGNAME"), desktopUser);
+    env.insert(QStringLiteral("PATH"), QStringLiteral("/usr/local/bin:/usr/bin:/bin"));
+    env.insert(QStringLiteral("XDG_RUNTIME_DIR"), runtime);
+    env.insert(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"), QStringLiteral("unix:path=%1/bus").arg(runtime));
+    env.insert(QStringLiteral("XDG_SESSION_TYPE"), QStringLiteral("wayland"));
+    env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("wayland"));
+    if (!wayland.isEmpty())
+        env.insert(QStringLiteral("WAYLAND_DISPLAY"), wayland);
+
+    QProcess p;
+    p.setProcessEnvironment(env);
+    p.setWorkingDirectory(u.home);
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    const uid_t uid = u.uid;
+    const gid_t gid = u.gid;
+    const QByteArray name = desktopUser.toLocal8Bit();
+    p.setChildProcessModifier([uid, gid, name]() {
+        if (::initgroups(name.constData(), gid) != 0 || ::setgid(gid) != 0 || ::setuid(uid) != 0)
+            ::_exit(126);
+    });
+    p.start(command.first(), command.mid(1));
+    if (!p.waitForStarted(5000)) {
+        if (log) *log += QStringLiteral("[%1 introuvable]\n").arg(command.first());
+        return -1;
+    }
+    p.waitForFinished(timeoutMs);
+    const QString out = QString::fromUtf8(p.readAll()).trimmed();
+    if (log && !out.isEmpty())
+        *log += out.right(2000) + QLatin1Char('\n');
+    if (p.exitStatus() == QProcess::NormalExit && p.exitCode() == 126 && log)
+        *log += QStringLiteral("Impossible de prendre l'identite de %1.\n").arg(desktopUser);
+    return p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
 #else
     Q_UNUSED(desktopUser); Q_UNUSED(command); Q_UNUSED(log); Q_UNUSED(timeoutMs);
     return -1;
