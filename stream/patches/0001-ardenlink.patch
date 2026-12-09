@@ -242,6 +242,29 @@ index d89bb1d..fe39d04 100644
 +    LiSendKeyboardEvent2(vkAlt, KEY_ACTION_UP, MODIFIER_CTRL, 0);
 +    LiSendKeyboardEvent2(vkCtrl, KEY_ACTION_UP, 0, 0);
 +}
+diff --git a/app/streaming/input/mouse.cpp b/app/streaming/input/mouse.cpp
+index c5bd1fd..2d65314 100644
+--- a/app/streaming/input/mouse.cpp
++++ b/app/streaming/input/mouse.cpp
+@@ -157,7 +157,17 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+                 m_PendingMouseButtonsAllUpOnVideoRegionLeave = false;
+             }
+         }
+-        if (mouseInVideoRegion || m_MouseWasInVideoRegion || m_PendingMouseButtonsAllUpOnVideoRegionLeave) {
++        // ARDENLINK : mode tuiles. Deux fenetres cote a cote pilotent la meme souris de l'hote :
++        // seule celle qui est sous le curseur envoie sa position. Sinon, la fenetre que l'on vient
++        // de quitter renvoie une position collee a son bord et le curseur fait des allers-retours
++        // a la jonction.
++        static const bool s_Tiled = SDL_getenv("ARDENLINK_WINDOW") != nullptr;
++        if (s_Tiled) {
++            if (mouseInVideoRegion && SDL_GetMouseFocus() == m_Window) {
++                LiSendMousePositionEvent((short)x, (short)y, dst.w, dst.h);
++            }
++        }
++        else if (mouseInVideoRegion || m_MouseWasInVideoRegion || m_PendingMouseButtonsAllUpOnVideoRegionLeave) {
+             LiSendMousePositionEvent((short)x, (short)y, dst.w, dst.h);
+         }
+ 
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
 index 33d6163..03511e2 100644
 --- a/app/streaming/session.cpp
