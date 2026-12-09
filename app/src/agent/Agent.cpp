@@ -3,6 +3,7 @@
 #include "Log.h"
 
 #include <QJsonArray>
+#include <algorithm>
 
 namespace ardenlink {
 
@@ -14,6 +15,7 @@ Agent::Agent(AgentConfig cfg, QObject *parent)
     m_api = std::make_unique<Api>(m_cfg.server);
     m_api->setToken(m_cfg.hostToken);
     m_sig = std::make_unique<Signaling>(m_api->wsUrl(), m_cfg.hostToken);
+    m_pairing = std::make_unique<PairingApprover>(m_cfg.streamUser, m_cfg.streamPassword);
 
     connect(m_sig.get(), &Signaling::ready, this, [this](const QJsonObject &) {
         log::info(QStringLiteral("En ligne sur %1 (PC \"%2\")").arg(m_cfg.server, m_cfg.name));
@@ -92,6 +94,7 @@ void Agent::onConnectRequest(const QJsonObject &msg)
         {QStringLiteral("kind"), QStringLiteral("host_offer")},
         {QStringLiteral("addresses"), QJsonArray::fromStringList(m_info.addresses)},
         {QStringLiteral("streaming"), m_info.streamingEngine},
+        {QStringLiteral("streaming_configured"), !m_cfg.streamUser.isEmpty()},
         {QStringLiteral("encoders"), m_info.encoders},
     };
     m_sig->signal(from, session, offer);
@@ -99,8 +102,29 @@ void Agent::onConnectRequest(const QJsonObject &msg)
 
 void Agent::onSignal(const QJsonObject &msg)
 {
+    const QString from = msg.value(QStringLiteral("from")).toString();
+    const QString session = msg.value(QStringLiteral("session")).toString();
     const QJsonObject payload = msg.value(QStringLiteral("payload")).toObject();
-    log::info(QStringLiteral("Signal recu : %1").arg(payload.value(QStringLiteral("kind")).toString()));
+    const QString kind = payload.value(QStringLiteral("kind")).toString();
+
+    if (kind == QLatin1String("pair_request")) {
+        // Le client lance l'appairage avec ce PIN ; on le valide aupres de Sunshine des que sa demande arrive.
+        const QString pin = payload.value(QStringLiteral("pin")).toString();
+        const QString name = payload.value(QStringLiteral("client_name")).toString();
+        if (pin.size() != 4 || !std::all_of(pin.begin(), pin.end(), [](QChar c) { return c.isDigit(); })) {
+            m_sig->signal(from, session, {{QStringLiteral("kind"), QStringLiteral("pair_result")},
+                                          {QStringLiteral("ok"), false}, {QStringLiteral("message"), QStringLiteral("PIN invalide")}});
+            return;
+        }
+        log::info(QStringLiteral("Appairage demande par \"%1\"").arg(name));
+        m_pairing->approve(pin, name, 45000, [this, from, session](bool ok, const QString &message) {
+            log::info(QStringLiteral("Appairage : %1").arg(message));
+            m_sig->signal(from, session, {{QStringLiteral("kind"), QStringLiteral("pair_result")},
+                                          {QStringLiteral("ok"), ok}, {QStringLiteral("message"), message}});
+        });
+        return;
+    }
+    log::info(QStringLiteral("Signal recu : %1").arg(kind));
 }
 
 } // namespace ardenlink

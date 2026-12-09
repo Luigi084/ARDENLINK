@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(ARDENLINK VERSION 0.2.0 LANGUAGES CXX
+project(ARDENLINK VERSION 0.3.0 LANGUAGES CXX
         DESCRIPTION "ARDENLINK - acces a distance a faible latence entre ses PC (Luigi Laplace)")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -41,6 +41,7 @@ add_executable(ardenlinkd
     src/agent/main.cpp
     src/agent/Agent.h  src/agent/Agent.cpp
     src/agent/Console.h src/agent/Console.cpp
+    src/agent/Streaming.h src/agent/Streaming.cpp
 )
 target_link_libraries(ardenlinkd PRIVATE ardenlink_core)
 

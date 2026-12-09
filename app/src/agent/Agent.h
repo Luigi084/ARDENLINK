@@ -5,6 +5,7 @@
 #include "Config.h"
 #include "HostInfo.h"
 #include "Signaling.h"
+#include "Streaming.h"
 
 #include <QObject>
 #include <QTimer>
@@ -34,7 +35,8 @@ private:
     std::unique_ptr<Api> m_api;
     std::unique_ptr<Signaling> m_sig;
     HostInfo m_info;
-    QTimer m_refresh;       // re-detection periodique (adresses IP qui changent, moteur lance/arrete)
+    QTimer m_refresh;
+    std::unique_ptr<PairingApprover> m_pairing;       // re-detection periodique (adresses IP qui changent, moteur lance/arrete)
 };
 
 } // namespace ardenlink

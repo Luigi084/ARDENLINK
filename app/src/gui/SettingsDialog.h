@@ -49,6 +49,8 @@ private:
     QCheckBox *m_autostart = nullptr;
     QLabel *m_hostState = nullptr;
     QPushButton *m_hostButton = nullptr;
+    QLabel *m_streamState = nullptr;
+    QPushButton *m_streamButton = nullptr;
     QString m_server, m_token;
 };
 

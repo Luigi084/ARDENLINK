@@ -234,6 +234,24 @@ QWidget *SettingsDialog::buildHostTab()
         refreshHost();
     });
 
+    m_streamState = new QLabel;
+    m_streamButton = new QPushButton(QStringLiteral("Installer le moteur de streaming"));
+    auto *row2 = new QHBoxLayout;
+    row2->addWidget(m_streamState, 1);
+    row2->addWidget(m_streamButton);
+    v->addLayout(row2);
+    connect(m_streamButton, &QPushButton::clicked, this, [this] {
+        setCursor(Qt::WaitCursor);
+        m_streamButton->setEnabled(false);
+        m_streamButton->setText(QStringLiteral("Installation… (quelques minutes)"));
+        QString err;
+        const bool ok = host::setupStreaming(&err);
+        unsetCursor();
+        if (!ok)
+            QMessageBox::warning(this, QStringLiteral("Moteur de streaming"), err);
+        refreshHost();
+    });
+
     v->addSpacing(18);
     auto *t2 = new QLabel(QStringLiteral("Démarrage"));
     t2->setObjectName(QStringLiteral("title"));
@@ -269,6 +287,16 @@ void SettingsDialog::refreshHost()
     }
     m_hostButton->style()->unpolish(m_hostButton);
     m_hostButton->style()->polish(m_hostButton);
+
+    const bool showStream = s.supported && s.installed;
+    m_streamState->setVisible(showStream);
+    m_streamButton->setVisible(showStream && !s.streaming);
+    m_streamButton->setEnabled(true);
+    m_streamButton->setText(QStringLiteral("Installer le moteur de streaming"));
+    m_streamState->setText(s.streaming
+        ? QStringLiteral("<span style='color:#34D399'>●</span> Moteur de streaming prêt")
+        : QStringLiteral("<span style='color:#f87171'>●</span> Moteur de streaming non installé : nécessaire pour qu'on puisse afficher ce PC à distance."));
+    m_streamState->setWordWrap(true);
 }
 
 QWidget *SettingsDialog::buildAccountTab(const QString &email, const QString &server)

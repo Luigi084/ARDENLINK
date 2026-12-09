@@ -8,6 +8,7 @@
 //   ardenlinkd info                                  capacites detectees (GPU, encodeurs, adresses)
 //   ardenlinkd install    (root, JSON sur stdin)     utilise par l'appli : ecrit la config et active le service
 //   ardenlinkd uninstall  (root)                     utilise par l'appli : arrete le service et efface la config
+//   ardenlinkd setup-streaming (root)                installe / configure le moteur de streaming (Sunshine)
 
 #include "Agent.h"
 #include "Api.h"
@@ -15,6 +16,7 @@
 #include "Console.h"
 #include "HostInfo.h"
 #include "Log.h"
+#include "Streaming.h"
 #include "Version.h"
 
 #include <QCommandLineParser>
@@ -180,6 +182,17 @@ static int cmdInstall(const QString &cfgPath)
         console::print(QStringLiteral("Donnees d'installation incompletes"));
         return 1;
     }
+    // Moteur de streaming (Sunshine) : installe et configure dans la session de l'utilisateur.
+    // Un echec ici n'empeche pas l'hebergement : il pourra etre relance depuis l'appli.
+    {
+        const AgentConfig old = AgentConfig::load(cfgPath);
+        cfg.streamUser = old.streamUser;
+        cfg.streamPassword = old.streamPassword;
+        QString slog;
+        if (!streaming::setup(cfg, streaming::pkexecUser(), &slog))
+            console::print(QStringLiteral("Moteur de streaming non configure :\n%1").arg(slog.right(1500)));
+    }
+
     QString err;
     if (!cfg.save(cfgPath, &err) || !cfg.savePublic(cfgPath, &err)) {
         console::print(err);
@@ -248,6 +261,35 @@ static int cmdUninstall(const QString &cfgPath)
 #endif
 }
 
+static int cmdSetupStreaming(const QString &cfgPath)
+{
+    if (!isRoot()) {
+        console::print(QStringLiteral("setup-streaming doit etre lance en root (l'appli passe par pkexec)."));
+        return 1;
+    }
+    QString err;
+    AgentConfig cfg = AgentConfig::load(cfgPath, &err);
+    if (!cfg.isEnrolled()) {
+        console::print(QStringLiteral("Ce PC n'est pas encore heberge."));
+        return 1;
+    }
+    QString user = streaming::pkexecUser();
+    if (user.isEmpty())
+        user = cfg.desktopUser;
+    QString slog;
+    if (!streaming::setup(cfg, user, &slog)) {
+        console::print(slog.right(3000));
+        return 1;
+    }
+    if (!cfg.save(cfgPath, &err) || !cfg.savePublic(cfgPath, &err)) {
+        console::print(err);
+        return 1;
+    }
+    QProcess::execute(QStringLiteral("systemctl"), {QStringLiteral("try-restart"), QStringLiteral("ardenlinkd")});
+    console::print(QStringLiteral("Moteur de streaming pret."));
+    return 0;
+}
+
 static int cmdRun(QCoreApplication &app, const QString &cfgPath)
 {
     QString err;
@@ -287,7 +329,7 @@ int main(int argc, char *argv[])
     p.setApplicationDescription(QStringLiteral("ARDENLINK - agent hote (Luigi Laplace)"));
     p.addHelpOption();
     p.addVersionOption();
-    p.addPositionalArgument(QStringLiteral("commande"), QStringLiteral("enroll | run | status | info | install | uninstall  (defaut : run)"));
+    p.addPositionalArgument(QStringLiteral("commande"), QStringLiteral("enroll | run | status | info | install | uninstall | setup-streaming  (defaut : run)"));
     QCommandLineOption optName(QStringLiteral("name"), QStringLiteral("Nom du PC sur le compte."), QStringLiteral("nom"));
     QCommandLineOption optServer(QStringLiteral("server"), QStringLiteral("Adresse du serveur ARDENLINK."), QStringLiteral("url"));
     QCommandLineOption optConfig(QStringLiteral("config"), QStringLiteral("Fichier de configuration."), QStringLiteral("fichier"),
@@ -310,6 +352,8 @@ int main(int argc, char *argv[])
         return cmdInstall(cfgPath);
     if (cmd == QLatin1String("uninstall"))
         return cmdUninstall(cfgPath);
+    if (cmd == QLatin1String("setup-streaming"))
+        return cmdSetupStreaming(cfgPath);
 
     console::print(QStringLiteral("Commande inconnue : %1").arg(cmd));
     p.showHelp(1);

@@ -73,6 +73,9 @@ AgentConfig AgentConfig::load(const QString &path, QString *error)
     c.deviceId = o.value(QStringLiteral("device_id")).toString();
     c.hostToken = o.value(QStringLiteral("host_token")).toString();
     c.name = o.value(QStringLiteral("name")).toString();
+    c.desktopUser = o.value(QStringLiteral("desktop_user")).toString();
+    c.streamUser = o.value(QStringLiteral("stream_user")).toString();
+    c.streamPassword = o.value(QStringLiteral("stream_password")).toString();
     return c;
 }
 
@@ -83,6 +86,9 @@ bool AgentConfig::save(const QString &path, QString *error) const
     o[QStringLiteral("device_id")] = deviceId;
     o[QStringLiteral("host_token")] = hostToken;
     o[QStringLiteral("name")] = name;
+    o[QStringLiteral("desktop_user")] = desktopUser;
+    o[QStringLiteral("stream_user")] = streamUser;
+    o[QStringLiteral("stream_password")] = streamPassword;
     return writePrivateJson(path, o, error);
 }
 
@@ -98,6 +104,7 @@ bool AgentConfig::savePublic(const QString &configPath, QString *error) const
     o[QStringLiteral("server")] = server;
     o[QStringLiteral("device_id")] = deviceId;
     o[QStringLiteral("name")] = name;
+    o[QStringLiteral("streaming_configured")] = !streamUser.isEmpty();
     const QString path = publicPath(configPath);
     if (!writePrivateJson(path, o, error))
         return false;
@@ -113,6 +120,8 @@ AgentConfig AgentConfig::loadPublic(const QString &configPath)
     c.server = o.value(QStringLiteral("server")).toString();
     c.deviceId = o.value(QStringLiteral("device_id")).toString();
     c.name = o.value(QStringLiteral("name")).toString();
+    if (o.value(QStringLiteral("streaming_configured")).toBool())
+        c.streamUser = QStringLiteral("(configure)");   // marqueur uniquement : le vrai identifiant reste prive
     return c;
 }
 

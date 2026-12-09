@@ -15,6 +15,7 @@ struct Status {
     bool active = false;      // le service tourne
     QString deviceId;
     QString name;
+    bool streaming = false;   // moteur de streaming configure
 };
 
 Status status();
@@ -25,6 +26,9 @@ bool enable(const QString &server, const QString &clientToken, const QString &na
 
 // Retire ce PC du compte et arrête le service.
 bool disable(const QString &server, const QString &clientToken, QString *error);
+
+// Installe / configure le moteur de streaming (Sunshine) sur ce PC deja heberge.
+bool setupStreaming(QString *error);
 
 } // namespace host
 } // namespace ardenlink

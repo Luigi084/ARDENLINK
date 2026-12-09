@@ -1,5 +1,10 @@
 # Historique des versions d'ARDENLINK
 
+## 0.3.0 — 9 décembre 2026
+- Moteur de streaming côté hôte : Réglages → Hôte → « Installer le moteur de streaming » installe et configure Sunshine tout seul (dépôt officiel LizardByte, capture d'écran directe, pare-feu, identifiants aléatoires). Fait automatiquement quand on héberge un nouveau PC.
+- Appairage automatique : le PIN est échangé par le serveur de comptes et validé par l'agent, sans rien saisir.
+- Prochaine version : affichage du PC distant dans ARDENLINK (bouton « Se connecter »).
+
 ## 0.2.0 — 9 décembre 2026
 - Interface ARDENLINK : connexion au compte, liste de tes PC mise à jour en direct (en ligne / hors ligne, OS, GPU, encodeurs), renommer ou retirer un PC.
 - Héberger ce PC en un clic, sans terminal : inscription et service installés par l'appli (mot de passe administrateur demandé dans une fenêtre).

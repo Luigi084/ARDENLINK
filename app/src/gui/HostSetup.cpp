@@ -57,6 +57,7 @@ Status status()
     s.installed = !pub.deviceId.isEmpty();
     s.deviceId = pub.deviceId;
     s.name = pub.name;
+    s.streaming = !pub.streamUser.isEmpty();
     QProcess p;
     p.start(QStringLiteral("systemctl"), {QStringLiteral("is-active"), QStringLiteral("--quiet"), QStringLiteral("ardenlinkd")});
     s.active = p.waitForFinished(3000) && p.exitCode() == 0;
@@ -108,6 +109,19 @@ bool disable(const QString &server, const QString &clientToken, QString *error)
         Api api(server);
         api.setToken(clientToken);
         api.delSync(QStringLiteral("/devices/") + s.deviceId);
+    }
+    return true;
+}
+
+bool setupStreaming(QString *error)
+{
+    QString out;
+    const int rc = runElevated(QStringLiteral("setup-streaming"), {}, &out);
+    if (rc != 0) {
+        if (error)
+            *error = (rc == 126 || rc == 127) ? QStringLiteral("Autorisation administrateur annulée ou refusée.")
+                                              : QStringLiteral("Configuration du moteur de streaming impossible :\n%1").arg(out.right(1500));
+        return false;
     }
     return true;
 }

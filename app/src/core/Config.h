@@ -15,6 +15,10 @@ struct AgentConfig {
     QString deviceId;
     QString hostToken;    // jeton propre a ce PC (prefixe alh_)
     QString name;
+    // Moteur de streaming (Sunshine), configure automatiquement par « install » / « setup-streaming »
+    QString desktopUser;      // utilisateur de la session graphique (Sunshine tourne dans sa session)
+    QString streamUser;       // identifiants de l'API locale de Sunshine (aleatoires)
+    QString streamPassword;
 
     bool isEnrolled() const { return !deviceId.isEmpty() && !hostToken.isEmpty(); }
 
