@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.db
+
+# C++ / CMake
+build/
+build-*/
+cmake-build-*/
+CMakeUserPresets.json
+*.user
+
+# Divers
+.vscode/
+.idea/
+.DS_Store
+*.env
+!server/deploy/*.env.example

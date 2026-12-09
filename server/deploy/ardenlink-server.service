@@ -1,0 +1,28 @@
+[Unit]
+Description=ARDENLINK - serveur de comptes et de mise en relation
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ardenlink
+Group=ardenlink
+EnvironmentFile=/etc/ardenlink/server.env
+ExecStart=/opt/ardenlink-server/venv/bin/uvicorn ardenlink_server.main:app --host 127.0.0.1 --port 8080 --workers 1 --proxy-headers --no-server-header
+Restart=always
+RestartSec=3
+
+# Durcissement
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ardenlink
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

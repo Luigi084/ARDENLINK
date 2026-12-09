@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ardenlink-server"
+version = "0.1.0"
+description = "ARDENLINK — serveur de comptes, présence et mise en relation"
+authors = [{ name = "Luigi Laplace" }]
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+]
+
+[project.scripts]
+ardenlink-admin = "ardenlink_server.cli:main"
+
+[tool.setuptools]
+packages = ["ardenlink_server"]
