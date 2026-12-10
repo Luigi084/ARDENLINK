@@ -186,7 +186,7 @@ void MainWindow::onMessage(const QJsonObject &msg)
         if (kind == QLatin1String("host_offer") && m_pending.contains(session)) {
             const QString devId = m_pending.take(session);
             const QString name = m_devices.value(devId).value(QStringLiteral("name")).toString();
-            auto *c = new Connector(m_sig.get(), msg.value(QStringLiteral("from")).toString(), session, name, p, this);
+            auto *c = new Connector(m_sig.get(), m_api.get(), msg.value(QStringLiteral("from")).toString(), session, name, p, this);
             m_connectors.insert(session, c);
             connect(c, &Connector::status, this, [this](const QString &t) {
                 if (m_progress)

@@ -1,5 +1,7 @@
 // ARDENLINK - Luigi Laplace - GPLv3
 #include "Connector.h"
+#include "Api.h"
+#include "Tunnel.h"
 #include "Hotkeys.h"
 #include "Log.h"
 #include "Signaling.h"
@@ -19,9 +21,9 @@
 
 namespace ardenlink {
 
-Connector::Connector(Signaling *sig, QString hostConn, QString session, QString hostName, QJsonObject offer,
+Connector::Connector(Signaling *sig, Api *api, QString hostConn, QString session, QString hostName, QJsonObject offer,
                      QObject *parent)
-    : QObject(parent), m_sig(sig), m_hostConn(std::move(hostConn)), m_session(std::move(session)),
+    : QObject(parent), m_sig(sig), m_api(api), m_hostConn(std::move(hostConn)), m_session(std::move(session)),
       m_hostName(std::move(hostName)), m_offer(std::move(offer))
 {
     m_timeout.setSingleShot(true);
@@ -89,14 +91,99 @@ void Connector::start()
     QStringList addrs;
     for (const auto &a : m_offer.value(QStringLiteral("addresses")).toArray())
         addrs << a.toString();
-    const QString publicV4 = m_offer.value(QStringLiteral("public")).toObject().value(QStringLiteral("ipv4")).toString();
-    m_address = chooseAddress(addrs, publicV4);
+    m_publicV4 = m_offer.value(QStringLiteral("public")).toObject().value(QStringLiteral("ipv4")).toString();
+    // Réseau local d'abord ; sinon, tunnel négocié par le serveur (aucune redirection de ports) ;
+    // en dernier recours, l'adresse publique de l'hôte (redirections sur sa box).
+    const QString lan = chooseAddress(addrs);
+    if (!isLanAddress(lan) && m_offer.value(QStringLiteral("tunnel")).toBool()
+        && QSettings().value(QStringLiteral("client/tunnel"), QStringLiteral("on")).toString() != QLatin1String("off")) {
+        startTunnel();
+        return;
+    }
+    m_address = chooseAddress(addrs, m_publicV4);
+    proceed();
+}
+
+bool Connector::isLanAddress(const QString &address)
+{
+    const QHostAddress a(address);
+    if (a.protocol() != QAbstractSocket::IPv4Protocol)
+        return false;
+    for (const QHostAddress &m : QNetworkInterface::allAddresses())
+        if (m.protocol() == QAbstractSocket::IPv4Protocol && !m.isLoopback()
+            && (m.toIPv4Address() & 0xFFFFFF00u) == (a.toIPv4Address() & 0xFFFFFF00u))
+            return true;
+    return false;
+}
+
+void Connector::startTunnel()
+{
+    emit status(QStringLiteral("Ouverture du tunnel vers %1…").arg(m_hostName));
+    if (!m_api) {
+        tunnelFailed(QStringLiteral("serveur indisponible"));
+        return;
+    }
+    m_api->get(QStringLiteral("/ice"), [this, guard = QPointer<Connector>(this)](const ApiResult &r) {
+        if (!guard || m_done)
+            return;
+        const QJsonArray ice = r.ok() ? r.body.value(QStringLiteral("ice_servers")).toArray() : QJsonArray();
+        m_tunnel = new tunnel::Peer(tunnel::Peer::Role::Client, ice, this);
+        QString err;
+        if (!m_tunnel->start(&err)) {
+            m_tunnel->deleteLater();
+            m_tunnel = nullptr;
+            tunnelFailed(err);
+            return;
+        }
+        connect(m_tunnel, &tunnel::Peer::localSignal, this, [this](const QJsonObject &m) {
+            if (m_sig)
+                m_sig->signal(m_hostConn, m_session, {{QStringLiteral("kind"), QStringLiteral("tunnel")}, {QStringLiteral("msg"), m}});
+        });
+        connect(m_tunnel, &tunnel::Peer::connected, this, [this] {
+            if (m_done || !m_tunnelPending)
+                return;
+            m_tunnelPending = false;
+            m_address = m_tunnel->localAddress();
+            log::info(QStringLiteral("Tunnel vers %1 ouvert (%2)").arg(m_hostName, m_tunnel->route()));
+            proceed();
+        });
+        connect(m_tunnel, &tunnel::Peer::failed, this, [this](const QString &why) {
+            if (m_tunnelPending)
+                tunnelFailed(why);
+        });
+        m_tunnelPending = true;
+        QTimer::singleShot(25000, this, [this] {
+            if (m_tunnelPending)
+                tunnelFailed(QStringLiteral("délai dépassé"));
+        });
+    });
+}
+
+void Connector::tunnelFailed(const QString &why)
+{
+    m_tunnelPending = false;
+    log::warn(QStringLiteral("Tunnel vers %1 impossible : %2").arg(m_hostName, why));
+    if (m_tunnel) {
+        m_tunnel->deleteLater();
+        m_tunnel = nullptr;
+    }
+    if (!m_publicV4.isEmpty()) {
+        // dernier recours : adresse publique (fonctionne si les ports sont redirigés sur la box de l'hôte)
+        m_address = m_publicV4;
+        proceed();
+        return;
+    }
+    fail(QStringLiteral("Impossible de joindre %1 depuis ce réseau (tunnel : %2).").arg(m_hostName, why));
+}
+
+void Connector::proceed()
+{
     if (m_address.isEmpty()) {
         fail(QStringLiteral("%1 n'a communiqué aucune adresse joignable.").arg(m_hostName));
         return;
     }
     log::info(QStringLiteral("Connexion à %1 via %2%3").arg(m_hostName, m_address,
-              m_address == publicV4 ? QStringLiteral(" (depuis l'extérieur)") : QString()));
+              m_tunnel ? QStringLiteral(" (tunnel)") : m_address == m_publicV4 ? QStringLiteral(" (depuis l'extérieur)") : QString()));
 
     // Mode tuiles : écran plus large que ce que l'encodeur de l'hôte sait faire (Vega : 4096),
     // hôte sans AV1 mais avec un 2e moteur -> deux moitiés côte à côte, une par moteur.
@@ -220,6 +307,11 @@ void Connector::pair()
 void Connector::onSignal(const QJsonObject &payload)
 {
     const QString kind = payload.value(QStringLiteral("kind")).toString();
+    if (kind == QLatin1String("tunnel")) {
+        if (m_tunnel)
+            m_tunnel->applyRemote(payload.value(QStringLiteral("msg")).toObject());
+        return;
+    }
     if (kind == QLatin1String("layout_ready")) {
         if (m_done || !m_tiles)
             return;
@@ -276,48 +368,17 @@ QStringList Connector::streamArgs(const QString &address, const QString &resolut
     return args;
 }
 
-void Connector::launch()
-{
-    emit status(QStringLiteral("Ouverture de %1…").arg(m_hostName));
-    QString res = clientResolution();
-    // Les encodeurs sans AV1 (ex. Vega : VCE 4.0) s'arrêtent à 4096 pixels de large :
-    // on garde les proportions de l'écran et on réduit (5120x1440 -> 3840x1080).
-    bool hostHasAv1 = false;
-    for (const auto &e : m_offer.value(QStringLiteral("encoders")).toArray())
-        hostHasAv1 |= e.toString().compare(QLatin1String("av1"), Qt::CaseInsensitive) == 0;
-    if (!hostHasAv1) {
-        const QStringList wh = res.split(QLatin1Char('x'));
-        int w = wh.value(0).toInt(), h = wh.value(1).toInt();
-        if (w > 4096 && h > 0) {
-            while (w > 4096) {
-                w = w * 3 / 4;
-                h = h * 3 / 4;
-            }
-            w &= ~1;
-            h &= ~1;
-            res = QStringLiteral("%1x%2").arg(w).arg(h);
-        }
-    }
-
-    QProcess p;
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("ARDENLINK_HOTKEYS"), hotkeySpec());
-    p.setProcessEnvironment(env);
-    p.setProgram(streamBinary());
-    p.setArguments(streamArgs(m_targets.first().address, res, false));
-    if (!p.startDetached()) {
-        fail(QStringLiteral("Impossible d'ouvrir l'affichage de %1.").arg(m_hostName));
-        return;
-    }
-    m_done = true;
-    emit finished(true, {});
-}
-
 // Mode tuiles : deux fenêtres sans bord, collées, chacune affiche une moitié de l'écran de l'hôte.
 // Quand l'une se ferme (raccourci pour quitter, coupure), l'autre est fermée aussi.
 class TileSession : public QObject {
 public:
     explicit TileSession(QObject *parent) : QObject(parent) {}
+    // le tunnel vit aussi longtemps que l'affichage
+    void adopt(QObject *o)
+    {
+        if (o)
+            o->setParent(this);
+    }
     bool start(const QString &program, const QList<QStringList> &args, const QList<QProcessEnvironment> &envs)
     {
         for (int i = 0; i < args.size(); ++i) {
@@ -363,6 +424,52 @@ private:
     QList<QProcess *> m_procs;
 };
 
+void Connector::launch()
+{
+    emit status(QStringLiteral("Ouverture de %1…").arg(m_hostName));
+    QString res = clientResolution();
+    // Les encodeurs sans AV1 (ex. Vega : VCE 4.0) s'arrêtent à 4096 pixels de large :
+    // on garde les proportions de l'écran et on réduit (5120x1440 -> 3840x1080).
+    bool hostHasAv1 = false;
+    for (const auto &e : m_offer.value(QStringLiteral("encoders")).toArray())
+        hostHasAv1 |= e.toString().compare(QLatin1String("av1"), Qt::CaseInsensitive) == 0;
+    if (!hostHasAv1) {
+        const QStringList wh = res.split(QLatin1Char('x'));
+        int w = wh.value(0).toInt(), h = wh.value(1).toInt();
+        if (w > 4096 && h > 0) {
+            while (w > 4096) {
+                w = w * 3 / 4;
+                h = h * 3 / 4;
+            }
+            w &= ~1;
+            h &= ~1;
+            res = QStringLiteral("%1x%2").arg(w).arg(h);
+        }
+    }
+
+    QProcess p;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("ARDENLINK_HOTKEYS"), hotkeySpec());
+    p.setProcessEnvironment(env);
+    p.setProgram(streamBinary());
+    p.setArguments(streamArgs(m_targets.first().address, res, false));
+    if (m_tunnel) {
+        // par le tunnel : l'affichage est suivi, le tunnel se ferme avec lui
+        auto *holder = new TileSession(QCoreApplication::instance());
+        holder->adopt(m_tunnel);
+        if (!holder->start(streamBinary(), {p.arguments()}, {env})) {
+            holder->deleteLater();
+            fail(QStringLiteral("Impossible d'ouvrir l'affichage de %1.").arg(m_hostName));
+            return;
+        }
+    } else if (!p.startDetached()) {
+        fail(QStringLiteral("Impossible d'ouvrir l'affichage de %1.").arg(m_hostName));
+        return;
+    }
+    m_done = true;
+    emit finished(true, {});
+}
+
 void Connector::launchTiles()
 {
     emit status(QStringLiteral("Ouverture de %1 en %2 x %3…").arg(m_hostName).arg(m_tileScreen.width()).arg(m_tileScreen.height()));
@@ -390,6 +497,7 @@ void Connector::launchTiles()
         envs << env;
     }
     auto *tiles = new TileSession(QCoreApplication::instance());
+    tiles->adopt(m_tunnel);
     if (!tiles->start(streamBinary(), args, envs)) {
         tiles->deleteLater();
         fail(QStringLiteral("Impossible d'ouvrir l'affichage de %1.").arg(m_hostName));

@@ -8,9 +8,12 @@
 #include <QProcess>
 #include <QTimer>
 
+namespace tunnel { class Peer; }
+
 namespace ardenlink {
 
 class Signaling;
+class Api;
 
 // Enchaîne une connexion à un PC, une fois sa réponse (host_offer) reçue :
 //   1. choix de l'adresse (réseau local d'abord) ;
@@ -19,7 +22,7 @@ class Signaling;
 class Connector : public QObject {
     Q_OBJECT
 public:
-    Connector(Signaling *sig, QString hostConn, QString session, QString hostName, QJsonObject offer,
+    Connector(Signaling *sig, Api *api, QString hostConn, QString session, QString hostName, QJsonObject offer,
               QObject *parent = nullptr);
     ~Connector() override;
 
@@ -35,6 +38,10 @@ signals:
     void finished(bool ok, const QString &message);
 
 private:
+    void startTunnel();
+    void tunnelFailed(const QString &why);
+    void proceed();
+    static bool isLanAddress(const QString &address);
     struct Target { QString address; int instance; };   // 1 = moteur principal, 2 = moitie droite (tuiles)
     void checkPaired();
     void pair();
@@ -48,6 +55,10 @@ private:
     QProcess *runStream(const QStringList &args, int timeoutMs);
 
     QPointer<Signaling> m_sig;
+    QPointer<Api> m_api;
+    QPointer<tunnel::Peer> m_tunnel;   // connexion hors du réseau local
+    bool m_tunnelPending = false;
+    QString m_publicV4;
     QString m_hostConn, m_session, m_hostName, m_address, m_pin;
     QJsonObject m_offer;
     QList<Target> m_targets;

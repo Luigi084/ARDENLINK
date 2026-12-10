@@ -1,6 +1,7 @@
 // ARDENLINK - Luigi Laplace - GPLv3
 #include "Agent.h"
 #include "Log.h"
+#include "Tunnel.h"
 
 #include <QHostAddress>
 #include <QJsonArray>
@@ -110,6 +111,8 @@ void Agent::onConnectRequest(const QJsonObject &msg)
         {QStringLiteral("streaming_configured"), !m_cfg.streamUser.isEmpty()},
         {QStringLiteral("encoders"), m_info.encoders},
     };
+    // connexion depuis l'exterieur sans redirection : tunnel pair a pair negocie par le serveur
+    offer.insert(QStringLiteral("tunnel"), true);
     // connexion depuis l'exterieur : adresse IPv4 publique (redirections de ports sur la box)
     if (!m_publicV4.isEmpty())
         offer.insert(QStringLiteral("public"), QJsonObject{{QStringLiteral("ipv4"), m_publicV4}});
@@ -161,6 +164,46 @@ void Agent::refreshPublicAddress()
                                       QStringLiteral("10"), base + QStringLiteral("/cdn-cgi/trace")});
 }
 
+// Tunnel demande par un client hors du reseau local : un pair WebRTC par session.
+// Les messages de negociation arrives avant les serveurs ICE sont mis de cote.
+void Agent::onTunnelSignal(const QString &from, const QString &session, const QJsonObject &msg)
+{
+    auto it = m_tunnels.find(session);
+    if (it == m_tunnels.end()) {
+        if (msg.value(QStringLiteral("t")).toString() != QLatin1String("sdp"))
+            return;   // pas de tunnel en cours pour cette session
+        TunnelSlot slot;
+        slot.pending << msg;
+        m_tunnels.insert(session, slot);
+        log::info(QStringLiteral("Tunnel demande (session %1)").arg(session.left(8)));
+        m_api->get(QStringLiteral("/ice"), [this, from, session](const ApiResult &r) {
+            auto it2 = m_tunnels.find(session);
+            if (it2 == m_tunnels.end())
+                return;
+            const QJsonArray ice = r.ok() ? r.body.value(QStringLiteral("ice_servers")).toArray() : QJsonArray();
+            auto *peer = new tunnel::Peer(tunnel::Peer::Role::Host, ice, this);
+            it2->peer = peer;
+            connect(peer, &tunnel::Peer::localSignal, this, [this, from, session](const QJsonObject &m) {
+                m_sig->signal(from, session, {{QStringLiteral("kind"), QStringLiteral("tunnel")}, {QStringLiteral("msg"), m}});
+            });
+            connect(peer, &tunnel::Peer::failed, this, [this, session](const QString &) {
+                // tunnel ferme (fin de session, coupure) : on libere tout
+                if (auto t = m_tunnels.take(session); t.peer)
+                    t.peer->deleteLater();
+            });
+            const QList<QJsonObject> pending = it2->pending;
+            it2->pending.clear();
+            for (const QJsonObject &m : pending)
+                peer->applyRemote(m);
+        });
+        return;
+    }
+    if (it->peer)
+        it->peer->applyRemote(msg);
+    else
+        it->pending << msg;
+}
+
 void Agent::onSignal(const QJsonObject &msg)
 {
     const QString from = msg.value(QStringLiteral("from")).toString();
@@ -168,6 +211,10 @@ void Agent::onSignal(const QJsonObject &msg)
     const QJsonObject payload = msg.value(QStringLiteral("payload")).toObject();
     const QString kind = payload.value(QStringLiteral("kind")).toString();
 
+    if (kind == QLatin1String("tunnel")) {
+        onTunnelSignal(from, session, payload.value(QStringLiteral("msg")).toObject());
+        return;
+    }
     if (kind == QLatin1String("pair_request")) {
         // Le client lance l'appairage avec ce PIN ; on le valide aupres de Sunshine des que sa demande arrive.
         const QString pin = payload.value(QStringLiteral("pin")).toString();

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(ARDENLINK VERSION 0.6.7 LANGUAGES CXX
+project(ARDENLINK VERSION 0.7.0 LANGUAGES CXX
         DESCRIPTION "ARDENLINK - acces a distance a faible latence entre ses PC (Luigi Laplace)")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -36,6 +36,37 @@ else()
     target_compile_options(ardenlink_core PUBLIC -Wall -Wextra -Wpedantic)
 endif()
 
+# ---------- tunnel pair a pair (libdatachannel : ICE / TURN, canaux de donnees) ----------
+include(FetchContent)
+set(ARDENLINK_LIBDATACHANNEL_DIR "" CACHE PATH "Sources de libdatachannel (vide : telechargees)")
+set(NO_MEDIA ON CACHE BOOL "" FORCE)
+set(NO_WEBSOCKET ON CACHE BOOL "" FORCE)
+set(NO_EXAMPLES ON CACHE BOOL "" FORCE)
+set(NO_TESTS ON CACHE BOOL "" FORCE)
+if(ARDENLINK_LIBDATACHANNEL_DIR)
+    add_subdirectory(${ARDENLINK_LIBDATACHANNEL_DIR} libdatachannel EXCLUDE_FROM_ALL)
+else()
+    FetchContent_Declare(libdatachannel
+        GIT_REPOSITORY https://github.com/paullouisageneau/libdatachannel.git
+        GIT_TAG v0.23.2
+        GIT_SHALLOW TRUE
+        GIT_SUBMODULES deps/plog deps/usrsctp deps/libjuice deps/json
+        EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(libdatachannel)
+endif()
+
+add_library(ardenlink_tunnel STATIC
+    src/tunnel/Tunnel.h      src/tunnel/Tunnel.cpp
+)
+target_include_directories(ardenlink_tunnel PUBLIC src/tunnel)
+target_link_libraries(ardenlink_tunnel PUBLIC ardenlink_core PRIVATE datachannel-static)
+
+option(ARDENLINK_TESTS "Programmes d'essai" OFF)
+if(ARDENLINK_TESTS)
+    add_executable(tunnel_test tests/tunnel_test.cpp)
+    target_link_libraries(tunnel_test PRIVATE ardenlink_tunnel)
+endif()
+
 # ---------- agent hote ----------
 add_executable(ardenlinkd
     src/agent/main.cpp
@@ -43,7 +74,7 @@ add_executable(ardenlinkd
     src/agent/Console.h src/agent/Console.cpp
     src/agent/Streaming.h src/agent/Streaming.cpp
 )
-target_link_libraries(ardenlinkd PRIVATE ardenlink_core)
+target_link_libraries(ardenlinkd PRIVATE ardenlink_core ardenlink_tunnel)
 
 # ---------- interface ----------
 add_executable(ardenlink WIN32 MACOSX_BUNDLE
@@ -59,7 +90,7 @@ add_executable(ardenlink WIN32 MACOSX_BUNDLE
     src/gui/Updater.h        src/gui/Updater.cpp
     src/gui/Connector.h      src/gui/Connector.cpp
 )
-target_link_libraries(ardenlink PRIVATE ardenlink_core Qt6::Widgets)
+target_link_libraries(ardenlink PRIVATE ardenlink_core ardenlink_tunnel Qt6::Widgets)
 # icone de l'executable Windows (deploy/windows/ardenlink.ico, genere par make_icon.py)
 if(WIN32 AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/deploy/windows/ardenlink.ico)
     target_sources(ardenlink PRIVATE deploy/windows/ardenlink.rc)

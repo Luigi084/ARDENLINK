@@ -1,5 +1,9 @@
 # Historique des versions d'ARDENLINK
 
+## 0.7.0 — 10 décembre 2026
+- **Connexion depuis l'extérieur sans redirection de ports (étage 2)** : hors du réseau local, ARDENLINK ouvre un tunnel chiffré (WebRTC) vers l'hôte, négocié par le serveur ARDENLINK, en direct quand c'est possible, sinon par le relais TURN du serveur. L'affichage passe par ce tunnel : rien à ouvrir sur la box de l'hôte, plusieurs hôtes possibles derrière la même box. Si le tunnel échoue, l'adresse publique (redirections) reste essayée.
+- Agent hôte : n'accepte dans le tunnel que les ports des moteurs de streaming.
+
 ## 0.6.7 — 9 décembre 2026
 - Mode tuiles : glisser une fenêtre ou une sélection d'une moitié à l'autre suit exactement la souris, sans second curseur ni saut au relâchement. Pendant le glisser, la fenêtre de départ envoie la position réelle du curseur, même hors de sa moitié, et le moteur ARDENLINK (révision 3) l'accepte sur tout le bureau. Le curseur de Windows reste caché.
 - Hôte : souris virtuelle du moteur sans accélération sous KDE.

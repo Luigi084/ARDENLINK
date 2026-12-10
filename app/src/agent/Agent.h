@@ -7,7 +7,11 @@
 #include "Signaling.h"
 #include "Streaming.h"
 
+namespace tunnel { class Peer; }
+
+#include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QTimer>
 #include <memory>
 
@@ -30,6 +34,7 @@ private:
     void onMessage(const QJsonObject &msg);
     void onConnectRequest(const QJsonObject &msg);
     void onSignal(const QJsonObject &msg);
+    void onTunnelSignal(const QString &from, const QString &session, const QJsonObject &msg);
     void refreshPublicAddress();
 
     AgentConfig m_cfg;
@@ -38,6 +43,11 @@ private:
     HostInfo m_info;
     QTimer m_refresh;
     QTimer m_publicTimer;
+    struct TunnelSlot {
+        QPointer<tunnel::Peer> peer;
+        QList<QJsonObject> pending;
+    };
+    QHash<QString, TunnelSlot> m_tunnels;   // par session
     QString m_publicV4;   // adresse IPv4 publique (connexion depuis l'exterieur)
     std::unique_ptr<PairingApprover> m_pairing2;      // 2e moteur (mode tuiles)
     std::unique_ptr<PairingApprover> m_pairing;       // re-detection periodique (adresses IP qui changent, moteur lance/arrete)

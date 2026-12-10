@@ -113,7 +113,12 @@ jobs:
       - name: Compilation d'ARDENLINK
         shell: cmd
         run: |
-          cmake -S app -B build-win -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=%QT_ROOT_DIR%
+          rem OpenSSL (tunnel) : celui des dependances de l'affichage, dont les DLL sont deja livrees
+          set "DEPS=%GITHUB_WORKSPACE%\build-stream\moonlight-qt\libs\windows"
+          cmake -S app -B build-win -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=%QT_ROOT_DIR% ^
+                -DOPENSSL_INCLUDE_DIR="%DEPS%\include\x64" ^
+                -DOPENSSL_SSL_LIBRARY="%DEPS%\lib\x64\libssl.lib" ^
+                -DOPENSSL_CRYPTO_LIBRARY="%DEPS%\lib\x64\libcrypto.lib"
           cmake --build build-win --target ardenlink
       - name: Assemblage
         shell: pwsh
