@@ -47,6 +47,8 @@ private:
     QComboBox *m_codec = nullptr;
     QComboBox *m_decoder = nullptr;
     QSpinBox *m_bitrate = nullptr;
+    QCheckBox *m_dedicated = nullptr;
+    QLabel *m_dedicatedHelp = nullptr;
     QCheckBox *m_autostart = nullptr;
     QLabel *m_hostState = nullptr;
     QPushButton *m_hostButton = nullptr;

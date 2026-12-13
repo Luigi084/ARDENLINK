@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(ARDENLINK VERSION 0.7.0 LANGUAGES CXX
+project(ARDENLINK VERSION 0.8.0 LANGUAGES CXX
         DESCRIPTION "ARDENLINK - acces a distance a faible latence entre ses PC (Luigi Laplace)")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -73,6 +73,7 @@ add_executable(ardenlinkd
     src/agent/Agent.h  src/agent/Agent.cpp
     src/agent/Console.h src/agent/Console.cpp
     src/agent/Streaming.h src/agent/Streaming.cpp
+    src/agent/Dedicated.h src/agent/Dedicated.cpp
 )
 target_link_libraries(ardenlinkd PRIVATE ardenlink_core ardenlink_tunnel)
 
@@ -97,6 +98,7 @@ if(WIN32 AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/deploy/windows/ardenlink.ico)
 endif()
 
 include(GNUInstallDirs)
+target_compile_definitions(ardenlinkd PRIVATE ARDENLINK_DATADIR="${CMAKE_INSTALL_FULL_DATADIR}/ardenlink")
 target_compile_definitions(ardenlinkd PRIVATE ARDENLINK_LIBEXECDIR="${CMAKE_INSTALL_FULL_LIBEXECDIR}/ardenlink")
 install(TARGETS ardenlinkd ardenlink RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} BUNDLE DESTINATION .)
 
@@ -110,6 +112,7 @@ if(UNIX AND NOT APPLE)
     configure_file(deploy/ardenlinkd.service.in ${CMAKE_CURRENT_BINARY_DIR}/ardenlinkd.service @ONLY)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/ardenlinkd.service DESTINATION lib/systemd/system)
     install(PROGRAMS deploy/linux/ardenlink-mode DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/ardenlink)
+    install(FILES deploy/linux/ardenlink-virtuel.bin DESTINATION ${CMAKE_INSTALL_DATADIR}/ardenlink)
     install(FILES deploy/ardenlink.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
     install(FILES deploy/ardenlink.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 endif()

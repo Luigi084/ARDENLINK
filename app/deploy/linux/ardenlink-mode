@@ -16,7 +16,13 @@ import json, os, subprocess, sys, time
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
 ZONES = [os.path.join(RUNTIME, "ardenlink-zone-1"), os.path.join(RUNTIME, "ardenlink-zone-2")]
 SESSION = os.path.join(RUNTIME, "ardenlink-session")
-TILE_SESSION_MAX_AGE = 120  # s : entre la demande de l'agent et le lancement des deux flux
+TILE_SESSION_MAX_AGE = 120
+# sortie de l'ecran virtuel (choisie par « PC dedie a l'hebergement »)
+try:
+    with open("/etc/ardenlink/ecran-virtuel") as _f:
+        VIRTUAL_OUTPUT = _f.read().strip() or "DP-1"
+except OSError:
+    VIRTUAL_OUTPUT = "DP-1"  # s : entre la demande de l'agent et le lancement des deux flux
 
 
 def log(msg):
@@ -59,12 +65,12 @@ def apply(W, H, exact):
     outs = screens()
     if outs is None:
         return False
-    # ecran principal : DP-1 ; les autres ecrans virtuels sont eteints
+    # ecran principal : l'ecran virtuel ; les autres ecrans sont eteints pendant la session
     conn = sorted([o for o in outs if o.get("connected")], key=lambda o: o.get("name", ""))
     if not conn:
         log("aucun ecran")
         return False
-    out = next((o for o in conn if o.get("name") == "DP-1"), conn[0])
+    out = next((o for o in conn if o.get("name") == VIRTUAL_OUTPUT), conn[0])
     others = [o for o in conn if o is not out and o.get("enabled")]
     modes = [m for m in out.get("modes", []) if wh(m)[0] > 0]
     if not modes:

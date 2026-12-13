@@ -17,6 +17,7 @@
 #include <QHBoxLayout>
 #include <QStyle>
 #include <QLabel>
+#include <QProcess>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
@@ -258,6 +259,40 @@ QWidget *SettingsDialog::buildHostTab()
         refreshHost();
     });
 
+    // PC dédié à l'hébergement
+    m_dedicated = new QCheckBox(QStringLiteral("PC dédié à l'hébergement"));
+    m_dedicated->setChecked(host::isDedicated());
+    v->addSpacing(6);
+    v->addWidget(m_dedicated);
+    auto *dedHelp = m_dedicatedHelp = helpLabel(QStringLiteral(
+        "Pour un PC qui sert surtout à être piloté à distance, même sans écran branché : session ouverte "
+        "automatiquement au démarrage, jamais de veille ni d'écran éteint, et un écran virtuel qui prend la "
+        "définition de l'appareil qui se connecte (jusqu'au 5120 x 1440). Un redémarrage est nécessaire."));
+    v->addWidget(dedHelp);
+    connect(m_dedicated, &QCheckBox::clicked, this, [this](bool on) {
+        setCursor(Qt::WaitCursor);
+        m_dedicated->setEnabled(false);
+        bool reboot = false;
+        QString msg;
+        const bool ok = host::setDedicated(on, &reboot, &msg);
+        unsetCursor();
+        m_dedicated->setEnabled(true);
+        m_dedicated->setChecked(host::isDedicated());
+        if (!ok) {
+            QMessageBox::warning(this, QStringLiteral("PC dédié"), msg);
+            return;
+        }
+        if (reboot) {
+            const auto r = QMessageBox::question(this, QStringLiteral("PC dédié"),
+                QStringLiteral("Réglages appliqués%1.\n\nRedémarrer maintenant pour activer l'écran virtuel ?")
+                    .arg(msg.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(msg)));
+            if (r == QMessageBox::Yes)
+                QProcess::startDetached(QStringLiteral("systemctl"), {QStringLiteral("reboot")});
+        } else if (!msg.isEmpty()) {
+            QMessageBox::information(this, QStringLiteral("PC dédié"), msg);
+        }
+    });
+
     v->addSpacing(18);
     auto *t2 = new QLabel(QStringLiteral("Démarrage"));
     t2->setObjectName(QStringLiteral("title"));
@@ -305,6 +340,13 @@ void SettingsDialog::refreshHost()
         ? QStringLiteral("<span style='color:#34D399'>●</span> Moteur de streaming prêt")
         : QStringLiteral("<span style='color:#f87171'>●</span> Moteur de streaming non installé : nécessaire pour qu'on puisse afficher ce PC à distance."));
     m_streamState->setWordWrap(true);
+#ifdef Q_OS_LINUX
+    m_dedicated->setVisible(showStream);
+    m_dedicatedHelp->setVisible(showStream);
+#else
+    m_dedicated->setVisible(false);
+    m_dedicatedHelp->setVisible(false);
+#endif
 }
 
 QWidget *SettingsDialog::buildAccountTab(const QString &email, const QString &server)

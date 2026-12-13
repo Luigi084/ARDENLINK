@@ -1,5 +1,9 @@
 # Historique des versions d'ARDENLINK
 
+## 0.8.0 — 13 décembre 2026
+- **PC dédié à l'hébergement** (Réglages → Hôte, Linux) : en une case, ce PC ouvre sa session tout seul au démarrage (Plasma Login Manager, SDDM ou GDM), ne se met jamais en veille, n'éteint ni ne verrouille l'écran, et reçoit un écran virtuel (1280 x 720 à 5120 x 1440) sur une sortie vidéo libre, qui prend la définition de l'appareil qui se connecte. Plus aucune commande à taper pour préparer un hôte sans écran. Décocher annule tout (redémarrage proposé).
+- Description de l'écran virtuel fournie avec ARDENLINK (`/usr/share/ardenlink/ardenlink-virtuel.bin`, générateur `deploy/linux/make_edid.py`).
+
 ## 0.7.0 — 10 décembre 2026
 - **Connexion depuis l'extérieur sans redirection de ports (étage 2)** : hors du réseau local, ARDENLINK ouvre un tunnel chiffré (WebRTC) vers l'hôte, négocié par le serveur ARDENLINK, en direct quand c'est possible, sinon par le relais TURN du serveur. L'affichage passe par ce tunnel : rien à ouvrir sur la box de l'hôte, plusieurs hôtes possibles derrière la même box. Si le tunnel échoue, l'adresse publique (redirections) reste essayée.
 - Agent hôte : n'accepte dans le tunnel que les ports des moteurs de streaming.

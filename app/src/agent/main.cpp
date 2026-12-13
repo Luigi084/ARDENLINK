@@ -14,6 +14,7 @@
 #include "Api.h"
 #include "Config.h"
 #include "Console.h"
+#include "Dedicated.h"
 #include "HostInfo.h"
 #include "Log.h"
 #include "Streaming.h"
@@ -296,6 +297,40 @@ static int cmdSetupStreaming(const QString &cfgPath)
     return 0;
 }
 
+// « PC dédié à l'hébergement » : on | off | status
+static int cmdDedicated(const QString &cfgPath, const QString &action)
+{
+    if (action == QLatin1String("status")) {
+        console::print(dedicated::isEnabled() ? QStringLiteral("on") : QStringLiteral("off"));
+        return 0;
+    }
+    if (!isRoot()) {
+        console::print(QStringLiteral("dedicated doit etre lance en root (l'appli passe par pkexec)."));
+        return 1;
+    }
+    QString err;
+    const AgentConfig cfg = AgentConfig::load(cfgPath, &err);
+    QString user = streaming::pkexecUser();
+    if (user.isEmpty())
+        user = cfg.desktopUser;
+    QString dlog;
+    bool reboot = false;
+    bool ok;
+    if (action == QLatin1String("on"))
+        ok = dedicated::enable(user, &dlog, &reboot);
+    else if (action == QLatin1String("off"))
+        ok = dedicated::disable(user, &dlog, &reboot);
+    else {
+        console::print(QStringLiteral("Usage : ardenlinkd dedicated on|off|status"));
+        return 1;
+    }
+    if (!dlog.trimmed().isEmpty())
+        console::print(dlog.trimmed().right(3000));
+    if (reboot)
+        console::print(QStringLiteral("REDEMARRAGE"));
+    return ok ? 0 : 1;
+}
+
 static int cmdRun(QCoreApplication &app, const QString &cfgPath)
 {
     QString err;
@@ -360,6 +395,8 @@ int main(int argc, char *argv[])
         return cmdUninstall(cfgPath);
     if (cmd == QLatin1String("setup-streaming"))
         return cmdSetupStreaming(cfgPath);
+    if (cmd == QLatin1String("dedicated"))
+        return cmdDedicated(cfgPath, p.positionalArguments().value(1, QStringLiteral("status")));
 
     console::print(QStringLiteral("Commande inconnue : %1").arg(cmd));
     p.showHelp(1);

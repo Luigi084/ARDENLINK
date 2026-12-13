@@ -47,6 +47,28 @@ static int runElevated(const QString &command, const QByteArray &stdinData, QStr
 #endif
 }
 
+// Variante à plusieurs arguments (ex. « dedicated on »).
+static int runElevatedArgs(const QStringList &args, QString *output)
+{
+#ifdef Q_OS_LINUX
+    QProcess p;
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.start(QStringLiteral("pkexec"), QStringList{agentBinary()} + args);
+    if (!p.waitForStarted(5000)) {
+        if (output) *output = QStringLiteral("pkexec introuvable (paquet polkit).");
+        return -1;
+    }
+    p.closeWriteChannel();
+    p.waitForFinished(900000);   // la reconstruction de l'image de démarrage peut prendre quelques minutes
+    if (output) *output = QString::fromUtf8(p.readAll()).trimmed();
+    return p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
+#else
+    Q_UNUSED(args);
+    if (output) *output = QStringLiteral("Disponible bientôt sur ce système.");
+    return -1;
+#endif
+}
+
 Status status()
 {
     Status s;
@@ -123,6 +145,29 @@ bool setupStreaming(QString *error)
                                               : QStringLiteral("Configuration du moteur de streaming impossible :\n%1").arg(out.right(1500));
         return false;
     }
+    return true;
+}
+
+bool isDedicated()
+{
+    return QFileInfo::exists(QStringLiteral("/etc/ardenlink/dedie"));
+}
+
+bool setDedicated(bool on, bool *rebootNeeded, QString *error)
+{
+    QString out;
+    const int rc = runElevatedArgs({QStringLiteral("dedicated"), on ? QStringLiteral("on") : QStringLiteral("off")}, &out);
+    if (rebootNeeded)
+        *rebootNeeded = out.contains(QLatin1String("REDEMARRAGE"));
+    out.remove(QStringLiteral("REDEMARRAGE"));
+    if (rc != 0) {
+        if (error)
+            *error = (rc == 126 || rc == 127) ? QStringLiteral("Autorisation administrateur annulée ou refusée.")
+                                              : QStringLiteral("Réglage incomplet :\n%1").arg(out.trimmed().right(1500));
+        return false;
+    }
+    if (error)
+        *error = out.trimmed();   // remarques éventuelles (ex. gestionnaire de connexion non pris en charge)
     return true;
 }
 

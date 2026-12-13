@@ -30,5 +30,10 @@ bool disable(const QString &server, const QString &clientToken, QString *error);
 // Installe / configure le moteur de streaming (Sunshine) sur ce PC deja heberge.
 bool setupStreaming(QString *error);
 
+// « PC dédié à l'hébergement » : session ouverte automatiquement, jamais de veille, écran virtuel
+// à définition dynamique. *rebootNeeded : les réglages de démarrage ont changé.
+bool isDedicated();
+bool setDedicated(bool on, bool *rebootNeeded, QString *error);
+
 } // namespace host
 } // namespace ardenlink
