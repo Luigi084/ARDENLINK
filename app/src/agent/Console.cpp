@@ -1,6 +1,7 @@
 // ARDENLINK - Luigi Laplace - GPLv3
 #include "Console.h"
 
+#include <QFile>
 #include <QTextStream>
 #include <cstdio>
 
@@ -25,8 +26,22 @@ static QTextStream &in()
     return s;
 }
 
+static QString g_outFile;
+
+void setOutputFile(const QString &path)
+{
+    g_outFile = path;
+}
+
 void print(const QString &text)
 {
+    if (!g_outFile.isEmpty()) {
+        // commande lancee par l'appli en administrateur (Windows) : pas de console a lire, un fichier
+        QFile f(g_outFile);
+        if (f.open(QIODevice::Append | QIODevice::Text))
+            f.write(text.toUtf8() + '\n');
+        return;
+    }
     out() << text << '\n';
     out().flush();
 }

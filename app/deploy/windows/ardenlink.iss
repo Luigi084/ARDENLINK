@@ -53,11 +53,17 @@ Name: "{autoprograms}\ARDENLINK"; Filename: "{app}\ardenlink.exe"
 Name: "{autodesktop}\ARDENLINK"; Filename: "{app}\ardenlink.exe"; Tasks: desktopicon
 
 [Run]
+; PC hébergé : le service de l'agent repart avec la nouvelle version (sans effet sinon)
+Filename: "{sys}\sc.exe"; Parameters: "start ARDENLINK"; Flags: runhidden waituntilterminated
 Filename: "{app}\ardenlink.exe"; Description: "{cm:LaunchProgram,ARDENLINK}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 ; mise a jour silencieuse lancee par l'appli : on la relance a la fin
 Filename: "{app}\ardenlink.exe"; Flags: nowait runasoriginaluser; Check: IsRelaunch
 
 [UninstallRun]
+; hébergement : le service de l'agent est retiré (le moteur reste installé, sans démarrage automatique)
+Filename: "{sys}\sc.exe"; Parameters: "stop ARDENLINK"; Flags: runhidden; RunOnceId: "StopService"
+Filename: "{sys}\sc.exe"; Parameters: "delete ARDENLINK"; Flags: runhidden; RunOnceId: "DeleteService"
+Filename: "{sys}\sc.exe"; Parameters: "config ApolloService start= demand"; Flags: runhidden; RunOnceId: "EngineManual"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM ardenlink.exe"; Flags: runhidden; RunOnceId: "StopApp"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM ardenlink-stream.exe"; Flags: runhidden; RunOnceId: "StopStream"
 
@@ -83,5 +89,9 @@ begin
   { l'appli tourne dans la barre des taches : on la ferme avant de remplacer ses fichiers }
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ardenlink.exe', '', SW_HIDE, ewWaitUntilTerminated, rc);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ardenlink-stream.exe', '', SW_HIDE, ewWaitUntilTerminated, rc);
+  { PC hébergé : le service de l'agent garde ardenlinkd.exe ouvert ; il est arrêté le temps de la copie }
+  if Exec(ExpandConstant('{sys}\sc.exe'), 'stop ARDENLINK', '', SW_HIDE, ewWaitUntilTerminated, rc) and (rc = 0) then
+    Sleep(3000);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ardenlinkd.exe', '', SW_HIDE, ewWaitUntilTerminated, rc);
   Result := '';
 end;

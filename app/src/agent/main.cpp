@@ -25,6 +25,7 @@
 #include <QFile>
 #include <QProcess>
 #include <QTextStream>
+#include <QThread>
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -33,6 +34,10 @@
 #ifndef Q_OS_WIN
 #  include <csignal>
 #  include <unistd.h>
+#else
+#  include <QMetaObject>
+#  include <thread>
+#  include <windows.h>
 #endif
 
 using namespace ardenlink;
@@ -157,6 +162,65 @@ static int systemctl(const QStringList &args)
     return p.exitCode();
 }
 
+#ifdef Q_OS_WIN
+static constexpr const wchar_t *kServiceName = L"ARDENLINK";
+
+static QString scExe()
+{
+    return QDir::fromNativeSeparators(qEnvironmentVariable("SystemRoot", QStringLiteral("C:\\Windows"))) +
+           QStringLiteral("/System32/sc.exe");
+}
+
+static int sc(const QStringList &args, QString *out = nullptr)
+{
+    QProcess p;
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.start(scExe(), args);
+    if (!p.waitForFinished(60000))
+        return -1;
+    if (out)
+        *out = QString::fromLocal8Bit(p.readAll());
+    return p.exitCode();
+}
+
+// Le fichier de configuration (jeton de l'hote, identifiants du moteur) n'est lisible que par
+// le système et les administrateurs ; le fichier public (nom, identifiant du PC) reste lisible.
+static void restrictConfig(const QString &cfgPath)
+{
+    QProcess::execute(QStringLiteral("icacls"), {QDir::toNativeSeparators(cfgPath), QStringLiteral("/inheritance:r"),
+                                                 QStringLiteral("/grant:r"), QStringLiteral("*S-1-5-18:F"),
+                                                 QStringLiteral("/grant:r"), QStringLiteral("*S-1-5-32-544:F")});
+}
+
+static bool restartService(QString *out)
+{
+    sc({QStringLiteral("stop"), QStringLiteral("ARDENLINK")});
+    for (int i = 0; i < 20; ++i) {   // attend l'arret (le service garde son fichier ouvert)
+        QString q;
+        sc({QStringLiteral("query"), QStringLiteral("ARDENLINK")}, &q);
+        if (!q.contains(QLatin1String("STOP_PENDING")) && !q.contains(QLatin1String("RUNNING")))
+            break;
+        QThread::msleep(500);
+    }
+    return sc({QStringLiteral("start"), QStringLiteral("ARDENLINK")}, out) == 0;
+}
+
+// Données d'inscription : fichier écrit par l'appli dans le dossier temporaire de l'utilisateur
+// (lu puis effacé : jamais en argument, visible dans la liste des processus)
+static QByteArray readPayload(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    const QByteArray raw = f.readAll();
+    f.close();
+    QFile::remove(path);
+    return raw;
+}
+
+static QString g_payloadPath;
+#endif
+
 static int cmdInstall(const QString &cfgPath)
 {
 #ifdef Q_OS_LINUX
@@ -240,6 +304,59 @@ static int cmdInstall(const QString &cfgPath)
     }
     console::print(QStringLiteral("PC \"%1\" heberge, service actif.").arg(cfg.name));
     return 0;
+#elif defined(Q_OS_WIN)
+    const auto doc = QJsonDocument::fromJson(readPayload(g_payloadPath));
+    if (!doc.isObject()) {
+        console::print(QStringLiteral("Donnees d'installation illisibles"));
+        return 1;
+    }
+    const auto o = doc.object();
+    AgentConfig cfg;
+    cfg.server = o.value(QStringLiteral("server")).toString();
+    cfg.deviceId = o.value(QStringLiteral("device_id")).toString();
+    cfg.hostToken = o.value(QStringLiteral("host_token")).toString();
+    cfg.name = o.value(QStringLiteral("name")).toString();
+    if (!cfg.isEnrolled() || !cfg.hostToken.startsWith(QLatin1String("alh_")) ||
+        !cfg.server.startsWith(QLatin1String("http"))) {
+        console::print(QStringLiteral("Donnees d'installation incompletes"));
+        return 1;
+    }
+    QDir().mkpath(QFileInfo(cfgPath).absolutePath());
+    {
+        const AgentConfig old = AgentConfig::load(cfgPath);
+        cfg.streamUser = old.streamUser;
+        cfg.streamPassword = old.streamPassword;
+        QString slog;
+        if (!streaming::setup(cfg, streaming::pkexecUser(), &slog))
+            console::print(QStringLiteral("Moteur de streaming non configure :\n%1").arg(slog.right(1500)));
+    }
+    QString err;
+    if (!cfg.save(cfgPath, &err) || !cfg.savePublic(cfgPath, &err)) {
+        console::print(err);
+        return 1;
+    }
+    restrictConfig(cfgPath);
+
+    // Service Windows : démarre avec le PC (compte système), redémarre s'il s'arrête
+    const QString bin = QStringLiteral("\"%1\" service").arg(QDir::toNativeSeparators(QCoreApplication::applicationFilePath()));
+    QString out;
+    if (sc({QStringLiteral("query"), QStringLiteral("ARDENLINK")}) == 0)
+        sc({QStringLiteral("config"), QStringLiteral("ARDENLINK"), QStringLiteral("binPath="), bin,
+            QStringLiteral("start="), QStringLiteral("auto")}, &out);
+    else if (sc({QStringLiteral("create"), QStringLiteral("ARDENLINK"), QStringLiteral("binPath="), bin,
+                 QStringLiteral("start="), QStringLiteral("auto"), QStringLiteral("DisplayName="), QStringLiteral("ARDENLINK")}, &out) != 0) {
+        console::print(QStringLiteral("Creation du service impossible : %1").arg(out.trimmed()));
+        return 1;
+    }
+    sc({QStringLiteral("description"), QStringLiteral("ARDENLINK"), QStringLiteral("ARDENLINK - acces a distance a ce PC (Luigi Laplace)")});
+    sc({QStringLiteral("failure"), QStringLiteral("ARDENLINK"), QStringLiteral("reset="), QStringLiteral("86400"),
+        QStringLiteral("actions="), QStringLiteral("restart/5000/restart/5000/restart/30000")});
+    if (!restartService(&out)) {
+        console::print(QStringLiteral("Le service n'a pas pu etre demarre : %1").arg(out.trimmed()));
+        return 1;
+    }
+    console::print(QStringLiteral("PC \"%1\" heberge, service actif.").arg(cfg.name));
+    return 0;
 #else
     Q_UNUSED(cfgPath);
     console::print(QStringLiteral("Installation du service : bientot disponible sur ce systeme."));
@@ -257,6 +374,17 @@ static int cmdUninstall(const QString &cfgPath)
     systemctl({QStringLiteral("disable"), QStringLiteral("--now"), QStringLiteral("ardenlinkd")});
     QFile::remove(QStringLiteral("/etc/systemd/system/ardenlinkd.service"));
     systemctl({QStringLiteral("daemon-reload")});
+    QFile::remove(cfgPath);
+    QFile::remove(AgentConfig::publicPath(cfgPath));
+    console::print(QStringLiteral("Hebergement desactive sur ce PC."));
+    return 0;
+#elif defined(Q_OS_WIN)
+    sc({QStringLiteral("stop"), QStringLiteral("ARDENLINK")});
+    QThread::msleep(1500);
+    sc({QStringLiteral("delete"), QStringLiteral("ARDENLINK")});
+    // le moteur reste installé (pilotes), mais ne démarre plus avec Windows
+    sc({QStringLiteral("stop"), QStringLiteral("ApolloService")});
+    sc({QStringLiteral("config"), QStringLiteral("ApolloService"), QStringLiteral("start="), QStringLiteral("demand")});
     QFile::remove(cfgPath);
     QFile::remove(AgentConfig::publicPath(cfgPath));
     console::print(QStringLiteral("Hebergement desactive sur ce PC."));
@@ -292,7 +420,12 @@ static int cmdSetupStreaming(const QString &cfgPath)
         console::print(err);
         return 1;
     }
+#ifdef Q_OS_WIN
+    restrictConfig(cfgPath);
+    restartService(nullptr);
+#else
     QProcess::execute(QStringLiteral("systemctl"), {QStringLiteral("try-restart"), QStringLiteral("ardenlinkd")});
+#endif
     console::print(QStringLiteral("Moteur de streaming pret."));
     return 0;
 }
@@ -300,6 +433,11 @@ static int cmdSetupStreaming(const QString &cfgPath)
 // « PC dédié à l'hébergement » : on | off | status
 static int cmdDedicated(const QString &cfgPath, const QString &action)
 {
+#ifdef Q_OS_WIN
+    Q_UNUSED(cfgPath);
+    console::print(action == QLatin1String("status") ? QStringLiteral("off") : QStringLiteral("Non disponible sous Windows (l'ecran virtuel suit le client)."));
+    return action == QLatin1String("status") ? 0 : 1;
+#endif
     if (action == QLatin1String("status")) {
         console::print(dedicated::isEnabled() ? QStringLiteral("on") : QStringLiteral("off"));
         return 0;
@@ -360,6 +498,59 @@ static int cmdRun(QCoreApplication &app, const QString &cfgPath)
     return rc;
 }
 
+#ifdef Q_OS_WIN
+// ---------- service Windows ----------
+// Le gestionnaire de services est servi par un fil à part ; l'agent (Qt) tourne dans le fil principal.
+static SERVICE_STATUS_HANDLE g_svc = nullptr;
+
+static void reportService(DWORD state, DWORD exitCode = 0)
+{
+    if (!g_svc)
+        return;
+    SERVICE_STATUS st{};
+    st.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
+    st.dwCurrentState = state;
+    st.dwControlsAccepted = state == SERVICE_RUNNING ? (SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN) : 0;
+    st.dwWin32ExitCode = exitCode ? ERROR_SERVICE_SPECIFIC_ERROR : NO_ERROR;
+    st.dwServiceSpecificExitCode = exitCode;
+    st.dwWaitHint = state == SERVICE_STOP_PENDING ? 10000 : 0;
+    SetServiceStatus(g_svc, &st);
+}
+
+static DWORD WINAPI serviceControl(DWORD control, DWORD, LPVOID, LPVOID)
+{
+    if (control == SERVICE_CONTROL_STOP || control == SERVICE_CONTROL_SHUTDOWN) {
+        reportService(SERVICE_STOP_PENDING);
+        QMetaObject::invokeMethod(QCoreApplication::instance(), "quit", Qt::QueuedConnection);
+        return NO_ERROR;
+    }
+    return control == SERVICE_CONTROL_INTERROGATE ? NO_ERROR : ERROR_CALL_NOT_IMPLEMENTED;
+}
+
+static void WINAPI serviceMain(DWORD, LPWSTR *)
+{
+    g_svc = RegisterServiceCtrlHandlerExW(kServiceName, serviceControl, nullptr);
+    reportService(SERVICE_RUNNING);
+}
+
+static int runService(QCoreApplication &app, const QString &cfgPath)
+{
+    log::setFile(QFileInfo(cfgPath).absolutePath() + QStringLiteral("/agent.log"));
+    std::thread dispatcher([] {
+        SERVICE_TABLE_ENTRYW table[] = {{const_cast<LPWSTR>(kServiceName), serviceMain}, {nullptr, nullptr}};
+        if (!StartServiceCtrlDispatcherW(table))
+            log::error(QStringLiteral("Lancement hors du gestionnaire de services (erreur %1)").arg(GetLastError()));
+    });
+    const int rc = cmdRun(app, cfgPath);
+    reportService(SERVICE_STOPPED, static_cast<DWORD>(rc));
+    if (!g_svc) {
+        // pas lancé par le gestionnaire de services : le fil s'est déjà arrêté
+    }
+    dispatcher.join();
+    return rc;
+}
+#endif
+
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
@@ -375,14 +566,25 @@ int main(int argc, char *argv[])
     QCommandLineOption optServer(QStringLiteral("server"), QStringLiteral("Adresse du serveur ARDENLINK."), QStringLiteral("url"));
     QCommandLineOption optConfig(QStringLiteral("config"), QStringLiteral("Fichier de configuration."), QStringLiteral("fichier"),
                                  AgentConfig::defaultPath());
-    p.addOptions({optName, optServer, optConfig});
+    QCommandLineOption optPayload(QStringLiteral("payload"), QStringLiteral("Fichier des donnees d'installation (appli, Windows)."), QStringLiteral("fichier"));
+    QCommandLineOption optOutput(QStringLiteral("output"), QStringLiteral("Fichier de sortie des messages (appli, Windows)."), QStringLiteral("fichier"));
+    p.addOptions({optName, optServer, optConfig, optPayload, optOutput});
     p.process(app);
+    if (p.isSet(optOutput))
+        console::setOutputFile(p.value(optOutput));
+#ifdef Q_OS_WIN
+    g_payloadPath = p.value(optPayload);
+#endif
 
     const QString cmd = p.positionalArguments().value(0, QStringLiteral("run"));
     const QString cfgPath = p.value(optConfig);
 
     if (cmd == QLatin1String("run"))
         return cmdRun(app, cfgPath);
+#ifdef Q_OS_WIN
+    if (cmd == QLatin1String("service"))
+        return runService(app, cfgPath);
+#endif
     if (cmd == QLatin1String("enroll"))
         return cmdEnroll(cfgPath, p.value(optName), p.value(optServer));
     if (cmd == QLatin1String("status"))

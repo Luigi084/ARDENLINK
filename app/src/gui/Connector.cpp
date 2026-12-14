@@ -453,7 +453,15 @@ void Connector::launch()
     env.insert(QStringLiteral("ARDENLINK_HOTKEYS"), hotkeySpec());
     p.setProcessEnvironment(env);
     p.setProgram(streamBinary());
-    p.setArguments(streamArgs(m_targets.first().address, res, false));
+    QStringList args = streamArgs(m_targets.first().address, res, false);
+    // au-delà de 4096 pixels de large, seul l'AV1 est sûr côté encodeur (H.264 / HEVC limités à 4096
+    // sur la plupart des cartes) : imposé si l'hôte le sait faire et que le codec est en automatique
+    if (hostHasAv1 && res.section(QLatin1Char('x'), 0, 0).toInt() > 4096) {
+        const int i = args.indexOf(QStringLiteral("--video-codec"));
+        if (i >= 0 && args.value(i + 1) == QLatin1String("auto"))
+            args[i + 1] = QStringLiteral("AV1");
+    }
+    p.setArguments(args);
     if (m_tunnel) {
         // par le tunnel : l'affichage est suivi, le tunnel se ferme avec lui
         auto *holder = new TileSession(QCoreApplication::instance());

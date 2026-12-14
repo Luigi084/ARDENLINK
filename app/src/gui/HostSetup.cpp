@@ -5,11 +5,21 @@
 #include "HostInfo.h"
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
 #include <QStandardPaths>
+
+#ifdef Q_OS_WIN
+#  include <QDir>
+#  include <QFile>
+#  include <QRandomGenerator>
+#  include <windows.h>
+#  include <shellapi.h>
+#endif
 
 namespace ardenlink::host {
 
@@ -22,10 +32,76 @@ static QString agentBinary()
 #endif
 }
 
+#ifdef Q_OS_WIN
+// Windows : l'agent est lancé en administrateur (demande UAC). Pas de console à lire : les données
+// d'inscription passent par un fichier du dossier temporaire de l'utilisateur (effacé par l'agent),
+// les messages de l'agent reviennent par un autre fichier. L'appli reste réactive pendant l'attente.
+static int runElevatedWin(const QStringList &args, const QByteArray &payload, QString *output, int timeoutMs)
+{
+    const QString tag = QString::number(QRandomGenerator::system()->generate64(), 16);
+    const QString outFile = QDir::tempPath() + QStringLiteral("/ardenlink-sortie-%1.txt").arg(tag);
+    const QString payloadFile = QDir::tempPath() + QStringLiteral("/ardenlink-inscription-%1.json").arg(tag);
+    QStringList full = args;
+    full << QStringLiteral("--output") << QDir::toNativeSeparators(outFile);
+    if (!payload.isEmpty()) {
+        QFile f(payloadFile);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(payload) != payload.size()) {
+            if (output) *output = QStringLiteral("Écriture impossible dans le dossier temporaire.");
+            return -1;
+        }
+        f.close();
+        full << QStringLiteral("--payload") << QDir::toNativeSeparators(payloadFile);
+    }
+    QString params;
+    for (const QString &a : full)
+        params += QLatin1Char('"') + QString(a).replace(QLatin1Char('"'), QStringLiteral("\\\"")) + QStringLiteral("\" ");
+    const std::wstring file = QDir::toNativeSeparators(agentBinary()).toStdWString();
+    const std::wstring par = params.trimmed().toStdWString();
+
+    SHELLEXECUTEINFOW sei{};
+    sei.cbSize = sizeof(sei);
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NO_CONSOLE;
+    sei.lpVerb = L"runas";
+    sei.lpFile = file.c_str();
+    sei.lpParameters = par.c_str();
+    sei.nShow = SW_HIDE;
+    if (!ShellExecuteExW(&sei) || !sei.hProcess) {
+        const DWORD err = GetLastError();
+        QFile::remove(payloadFile);
+        if (output) *output = QStringLiteral("Lancement de l'agent impossible (erreur %1).").arg(err);
+        return err == ERROR_CANCELLED ? 126 : -1;
+    }
+    QElapsedTimer t;
+    t.start();
+    while (WaitForSingleObject(sei.hProcess, 50) == WAIT_TIMEOUT) {
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 50);
+        if (t.elapsed() > timeoutMs) {
+            CloseHandle(sei.hProcess);
+            if (output) *output = QStringLiteral("L'agent ne répond pas (délai dépassé).");
+            return -1;
+        }
+    }
+    DWORD code = 1;
+    GetExitCodeProcess(sei.hProcess, &code);
+    CloseHandle(sei.hProcess);
+    QFile::remove(payloadFile);   // normalement déjà effacé par l'agent
+    QFile f(outFile);
+    if (output && f.open(QIODevice::ReadOnly))
+        *output = QString::fromUtf8(f.readAll()).trimmed();
+    f.close();
+    QFile::remove(outFile);
+    return static_cast<int>(code);
+}
+#endif
+
 // Lance l'agent en administrateur avec une fenêtre de mot de passe graphique.
 // Retourne le code de sortie ; 126/127 = demande refusée ou annulée (pkexec).
 static int runElevated(const QString &command, const QByteArray &stdinData, QString *output)
 {
+#ifdef Q_OS_WIN
+    // l'installation du moteur (téléchargement, pilotes) peut prendre quelques minutes
+    return runElevatedWin({command}, stdinData, output, 900000);
+#endif
 #ifdef Q_OS_LINUX
     QProcess p;
     p.setProcessChannelMode(QProcess::MergedChannels);
@@ -40,7 +116,7 @@ static int runElevated(const QString &command, const QByteArray &stdinData, QStr
     p.waitForFinished(120000);   // laisse le temps de taper le mot de passe
     if (output) *output = QString::fromUtf8(p.readAll()).trimmed();
     return p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
-#else
+#elif !defined(Q_OS_WIN)
     Q_UNUSED(command); Q_UNUSED(stdinData);
     if (output) *output = QStringLiteral("Hébergement depuis l'appli : bientôt disponible sur ce système.");
     return -1;
@@ -62,6 +138,8 @@ static int runElevatedArgs(const QStringList &args, QString *output)
     p.waitForFinished(900000);   // la reconstruction de l'image de démarrage peut prendre quelques minutes
     if (output) *output = QString::fromUtf8(p.readAll()).trimmed();
     return p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
+#elif defined(Q_OS_WIN)
+    return runElevatedWin(args, {}, output, 900000);
 #else
     Q_UNUSED(args);
     if (output) *output = QStringLiteral("Disponible bientôt sur ce système.");
@@ -83,6 +161,16 @@ Status status()
     QProcess p;
     p.start(QStringLiteral("systemctl"), {QStringLiteral("is-active"), QStringLiteral("--quiet"), QStringLiteral("ardenlinkd")});
     s.active = p.waitForFinished(3000) && p.exitCode() == 0;
+#elif defined(Q_OS_WIN)
+    s.supported = QFileInfo::exists(agentBinary());
+    const AgentConfig pub = AgentConfig::loadPublic(AgentConfig::defaultPath());
+    s.installed = !pub.deviceId.isEmpty();
+    s.deviceId = pub.deviceId;
+    s.name = pub.name;
+    s.streaming = !pub.streamUser.isEmpty();
+    QProcess p;
+    p.start(QStringLiteral("sc.exe"), {QStringLiteral("query"), QStringLiteral("ARDENLINK")});
+    s.active = p.waitForFinished(3000) && QString::fromLocal8Bit(p.readAll()).contains(QLatin1String("RUNNING"));
 #endif
     return s;
 }
@@ -150,6 +238,9 @@ bool setupStreaming(QString *error)
 
 bool isDedicated()
 {
+#ifdef Q_OS_WIN
+    return false;   // Windows : l'écran virtuel suit le client, pas de réglage « PC dédié »
+#endif
     return QFileInfo::exists(QStringLiteral("/etc/ardenlink/dedie"));
 }
 

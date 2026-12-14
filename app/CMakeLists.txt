@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(ARDENLINK VERSION 0.11.0 LANGUAGES CXX
+project(ARDENLINK VERSION 0.12.0 LANGUAGES CXX
         DESCRIPTION "ARDENLINK - acces a distance a faible latence entre ses PC (Luigi Laplace)")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -72,10 +72,15 @@ add_executable(ardenlinkd
     src/agent/main.cpp
     src/agent/Agent.h  src/agent/Agent.cpp
     src/agent/Console.h src/agent/Console.cpp
-    src/agent/Streaming.h src/agent/Streaming.cpp
+    src/agent/Streaming.h src/agent/Streaming.cpp src/agent/StreamingWin.cpp
     src/agent/Dedicated.h src/agent/Dedicated.cpp
 )
 target_link_libraries(ardenlinkd PRIVATE ardenlink_core ardenlink_tunnel)
+if(WIN32)
+    # service Windows (advapi32) ; en-têtes Windows sans les macros min/max
+    target_link_libraries(ardenlinkd PRIVATE advapi32)
+    target_compile_definitions(ardenlinkd PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
 
 # ---------- interface ----------
 add_executable(ardenlink WIN32 MACOSX_BUNDLE
@@ -92,6 +97,10 @@ add_executable(ardenlink WIN32 MACOSX_BUNDLE
     src/gui/Connector.h      src/gui/Connector.cpp
 )
 target_link_libraries(ardenlink PRIVATE ardenlink_core ardenlink_tunnel Qt6::Widgets)
+if(WIN32)
+    target_link_libraries(ardenlink PRIVATE shell32)   # demande d'élévation (UAC) pour héberger ce PC
+    target_compile_definitions(ardenlink PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
 # icone de l'executable Windows (deploy/windows/ardenlink.ico, genere par make_icon.py)
 if(WIN32 AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/deploy/windows/ardenlink.ico)
     target_sources(ardenlink PRIVATE deploy/windows/ardenlink.rc)

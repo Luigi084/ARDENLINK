@@ -90,8 +90,22 @@ static QJsonObject detectEncoders()
         if (!txt.isEmpty())
             out[node] = QJsonArray::fromStringList(codecs);
     }
+#elif defined(Q_OS_WIN)
+    // Encodeurs materiels (AMF / NVENC / Quick Sync) deduits du nom de la carte : l'AV1 (et les
+    // definitions au-dela de 4096 pixels) arrive avec les Radeon RX 7000, GeForce RTX 40, Intel Arc.
+    static const QRegularExpression av1(QStringLiteral(
+        "RX\\s*[79]\\d{3}|Radeon\\s+(Pro\\s+)?W7\\d{3}|Radeon\\s+8\\d0M|RTX\\s*(PRO\\s*)?[45]0\\d0|RTX\\s*[45]\\d{3}|Ada Generation|Blackwell|"
+        "\\bArc\\b|Core\\(TM\\) Ultra|Graphics\\s+B\\d"), QRegularExpression::CaseInsensitiveOption);
+    for (const QString &gpu : detectGpus()) {
+        if (gpu.contains(QLatin1String("Microsoft"), Qt::CaseInsensitive) || gpu.contains(QLatin1String("Virtual"), Qt::CaseInsensitive))
+            continue;   // adaptateur de base, ecran virtuel
+        QStringList codecs{QStringLiteral("h264"), QStringLiteral("hevc")};
+        if (av1.match(gpu).hasMatch())
+            codecs << QStringLiteral("av1");
+        out[gpu] = QJsonArray::fromStringList(codecs);
+    }
 #endif
-    // Windows (AMF/NVENC/QSV) et macOS (VideoToolbox) : detection ajoutee avec le moteur de streaming.
+    // macOS (VideoToolbox) : detection ajoutee avec le moteur de streaming.
     return out;
 }
 

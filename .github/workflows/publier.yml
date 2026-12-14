@@ -119,7 +119,7 @@ jobs:
                 -DOPENSSL_INCLUDE_DIR="%DEPS%\include\x64" ^
                 -DOPENSSL_SSL_LIBRARY="%DEPS%\lib\x64\libssl.lib" ^
                 -DOPENSSL_CRYPTO_LIBRARY="%DEPS%\lib\x64\libcrypto.lib"
-          cmake --build build-win --target ardenlink
+          cmake --build build-win --target ardenlink ardenlinkd
       - name: Assemblage
         shell: pwsh
         run: |
@@ -128,7 +128,10 @@ jobs:
           Rename-Item "$stage\Moonlight.exe" "ardenlink-stream.exe"
           Remove-Item "$stage\portable.dat*" -ErrorAction SilentlyContinue
           Copy-Item "build-win\ardenlink.exe" $stage
+          Copy-Item "build-win\ardenlinkd.exe" $stage
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --no-compiler-runtime --no-opengl-sw --dir $stage "$stage\ardenlink.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --no-compiler-runtime --no-opengl-sw --dir $stage "$stage\ardenlinkd.exe"
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Copy-Item LICENSE "$stage\LICENSE.txt"
           Get-ChildItem $stage -Filter *.exe | Format-Table Name, Length

@@ -25,6 +25,8 @@
 
 namespace ardenlink {
 
+#ifndef Q_OS_WIN   // Linux ; Windows : StreamingWin.cpp (moteur Apollo)
+
 static constexpr const char *kSunshineUnit = "app-dev.lizardbyte.app.Sunshine";
 static constexpr const char *kTileUnit = "ardenlink-tuile2";
 
@@ -456,6 +458,8 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
 
 } // namespace streaming
 
+#endif // !Q_OS_WIN
+
 // ---------- appairage automatique ----------
 
 PairingApprover::PairingApprover(QString user, QString password, int apiPort, QObject *parent)
@@ -467,7 +471,10 @@ PairingApprover::PairingApprover(QString user, QString password, int apiPort, QO
 QNetworkRequest PairingApprover::request(const QString &path) const
 {
     QNetworkRequest req(QUrl(QStringLiteral("https://127.0.0.1:%1%2").arg(m_apiPort).arg(path)));
+#ifndef Q_OS_WIN
     req.setRawHeader("Authorization", "Basic " + (m_user + QLatin1Char(':') + m_password).toUtf8().toBase64());
+#endif
+    // Windows (Apollo) : cookie de session obtenu par /api/login, garde par m_nam
     // certificat auto-signe de Sunshine : connexion locale uniquement (127.0.0.1)
     QSslConfiguration ssl = QSslConfiguration::defaultConfiguration();
     ssl.setPeerVerifyMode(QSslSocket::VerifyNone);
@@ -482,7 +489,14 @@ void PairingApprover::approve(const QString &pin, const QString &clientName, int
         done(false, QStringLiteral("moteur de streaming non configure sur cet hote"));
         return;
     }
-    poll(pin, clientName, QDateTime::currentMSecsSinceEpoch() + timeoutMs, std::move(done));
+    const qint64 deadline = QDateTime::currentMSecsSinceEpoch() + timeoutMs;
+    withLogin([=, this](bool ok) {
+        if (!ok) {
+            done(false, QStringLiteral("identifiants du moteur refuses"));
+            return;
+        }
+        poll(pin, clientName, deadline, done);
+    });
 }
 
 void PairingApprover::closeRunningApp(std::function<void()> done)
@@ -491,22 +505,112 @@ void PairingApprover::closeRunningApp(std::function<void()> done)
         done();
         return;
     }
-    QNetworkRequest req = request(QStringLiteral("/api/apps/close"));
-    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    req.setTransferTimeout(5000);
-    QNetworkReply *reply = m_nam.post(req, QByteArrayLiteral("{}"));
-    connect(reply, &QNetworkReply::finished, this, [this, reply, done]() {
-        reply->deleteLater();
-        if (reply->error() != QNetworkReply::NoError)
-            log::warn(QStringLiteral("Moteur (port %1) : fermeture de la session impossible : %2")
-                          .arg(m_apiPort).arg(reply->errorString()));
-        done();
+    withLogin([this, done](bool) {
+        QNetworkRequest req = request(QStringLiteral("/api/apps/close"));
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        req.setTransferTimeout(5000);
+        QNetworkReply *reply = m_nam.post(req, QByteArrayLiteral("{}"));
+        connect(reply, &QNetworkReply::finished, this, [this, reply, done]() {
+            reply->deleteLater();
+            if (reply->error() != QNetworkReply::NoError)
+                log::warn(QStringLiteral("Moteur (port %1) : fermeture de la session impossible : %2")
+                              .arg(m_apiPort).arg(reply->errorString()));
+            done();
+        });
     });
 }
+
+void PairingApprover::withLogin(std::function<void(bool)> next)
+{
+#ifdef Q_OS_WIN
+    // Apollo : l'API locale demande une session (cookie « auth ») ouverte par /api/login
+    QNetworkRequest req = request(QStringLiteral("/api/login"));
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    req.setTransferTimeout(5000);
+    const QJsonObject body{{QStringLiteral("username"), m_user}, {QStringLiteral("password"), m_password}};
+    QNetworkReply *reply = m_nam.post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, next]() {
+        reply->deleteLater();
+        const bool ok = reply->error() == QNetworkReply::NoError;
+        if (!ok)
+            log::warn(QStringLiteral("Moteur : connexion a l'API locale refusee (%1)").arg(reply->errorString()));
+        next(ok);
+    });
+#else
+    next(true);   // Sunshine : identifiants envoyes a chaque requete
+#endif
+}
+
+#ifdef Q_OS_WIN
+// Apollo : un client tout juste appaire n'a que le droit de voir l'image. On lui donne le clavier,
+// la souris, la manette, le presse-papiers, et l'ecran virtuel a sa definition a chaque connexion.
+void PairingApprover::grantClient(const QString &clientName, std::function<void(bool)> done)
+{
+    QNetworkReply *reply = m_nam.get(request(QStringLiteral("/api/clients/list")));
+    connect(reply, &QNetworkReply::finished, this, [=, this]() {
+        reply->deleteLater();
+        const QJsonArray certs = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("named_certs")).toArray();
+        QString uuid;
+        for (const auto &v : certs)   // le dernier du nom (le plus recent)
+            if (v.toObject().value(QStringLiteral("name")).toString() == clientName.left(128))
+                uuid = v.toObject().value(QStringLiteral("uuid")).toString();
+        if (uuid.isEmpty()) {
+            log::warn(QStringLiteral("Moteur : client \"%1\" introuvable apres l'appairage").arg(clientName));
+            done(false);
+            return;
+        }
+        constexpr quint32 inputs = 0x1Fu << 8;          // manette, tactile, stylet, souris, clavier
+        constexpr quint32 clipboard = 0x3u << 16;       // presse-papiers dans les deux sens
+        constexpr quint32 actions = 0x7u << 24;         // lister, voir, lancer
+        const QJsonObject body{
+            {QStringLiteral("uuid"), uuid},
+            {QStringLiteral("name"), clientName.left(128)},
+            {QStringLiteral("display_mode"), QString()},
+            {QStringLiteral("perm"), static_cast<qint64>(inputs | clipboard | actions)},
+            {QStringLiteral("enable_legacy_ordering"), true},
+            {QStringLiteral("allow_client_commands"), false},
+            {QStringLiteral("always_use_virtual_display"), true},
+        };
+        QNetworkRequest req = request(QStringLiteral("/api/clients/update"));
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        QNetworkReply *post = m_nam.post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+        connect(post, &QNetworkReply::finished, this, [post, done]() {
+            post->deleteLater();
+            done(QJsonDocument::fromJson(post->readAll()).object().value(QStringLiteral("status")).toBool());
+        });
+    });
+}
+#endif
 
 void PairingApprover::poll(const QString &pin, const QString &clientName, qint64 deadline,
                            std::function<void(bool, const QString &)> done)
 {
+#ifdef Q_OS_WIN
+    // Apollo : le PIN est envoye directement ; refuse tant que la demande du client n'est pas arrivee
+    QNetworkRequest req = request(QStringLiteral("/api/pin"));
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    const QJsonObject body{{QStringLiteral("pin"), pin}, {QStringLiteral("name"), clientName.left(128)}};
+    QNetworkReply *post = m_nam.post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    connect(post, &QNetworkReply::finished, this, [=, this]() {
+        post->deleteLater();
+        const int code = post->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool ok = QJsonDocument::fromJson(post->readAll()).object().value(QStringLiteral("status")).toBool();
+        if (ok) {
+            grantClient(clientName, [done](bool granted) {
+                if (!granted)
+                    log::warn(QStringLiteral("Moteur : droits du client non mis a jour (clavier / souris)"));
+                done(true, QStringLiteral("appaire"));
+            });
+            return;
+        }
+        if (QDateTime::currentMSecsSinceEpoch() > deadline) {
+            done(false, code == 401 ? QStringLiteral("identifiants du moteur refuses")
+                                    : QStringLiteral("aucune demande d'appairage recue"));
+            return;
+        }
+        QTimer::singleShot(700, this, [=, this] { poll(pin, clientName, deadline, done); });
+    });
+#else
     QNetworkReply *reply = m_nam.get(request(QStringLiteral("/api/pin")));
     connect(reply, &QNetworkReply::finished, this, [=, this]() {
         reply->deleteLater();
@@ -543,6 +647,7 @@ void PairingApprover::poll(const QString &pin, const QString &clientName, qint64
             done(ok, ok ? QStringLiteral("appaire") : QStringLiteral("PIN refuse par Sunshine"));
         });
     });
+#endif
 }
 
 } // namespace ardenlink

@@ -58,6 +58,10 @@ private:
     void poll(const QString &pin, const QString &clientName, qint64 deadline,
               std::function<void(bool, const QString &)> done);
     QNetworkRequest request(const QString &path) const;
+    void withLogin(std::function<void(bool)> next);   // Windows (Apollo) : ouvre la session de l'API locale
+#ifdef Q_OS_WIN
+    void grantClient(const QString &clientName, std::function<void(bool)> done);
+#endif
 
     QString m_user, m_password;
     int m_apiPort;

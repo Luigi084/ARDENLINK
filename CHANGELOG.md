@@ -1,5 +1,14 @@
 # Historique des versions d'ARDENLINK
 
+## 0.12.0 — 14 décembre 2026
+- **Hébergement sous Windows** (premier essai) : « Héberger ce PC » depuis l'appli, avec une seule demande d'autorisation administrateur (UAC).
+  - Agent ARDENLINK en service Windows (compte système, démarre avec le PC, redémarre s'il s'arrête), journal dans `C:\ProgramData\ARDENLINK\agent.log`. Configuration lisible seulement par le système et les administrateurs.
+  - Moteur : Apollo 0.4.6 (version de Sunshine, GPLv3), téléchargé et vérifié par son empreinte SHA-256, installé en silence. Écran virtuel créé à chaque connexion à la définition et à la fréquence du client (pilote SudoVDA). Identifiants aléatoires, icône de notification désactivée, interface web limitée à ce PC, raccourcis retirés.
+  - Appairage automatique : le client reçoit clavier, souris, manette et presse-papiers, et l'écran virtuel à chaque connexion.
+  - Encodeurs déduits de la carte graphique (AV1 pour Radeon RX 7000 / 9000, GeForce RTX 40 / 50, Intel Arc).
+- Client : au-delà de 4096 pixels de large, l'AV1 est imposé si l'hôte le sait encoder (codec en automatique).
+- L'installeur Windows arrête puis relance le service de l'agent pendant les mises à jour, et le retire à la désinstallation.
+
 ## 0.11.0 — 14 décembre 2026
 - Mode tuiles : retour à un seul écran de 5120 x 1440 (bureau d'un seul tenant, fenêtres en plein écran sur toute la largeur). Sur un hôte à deux cartes graphiques, la moitié droite est encodée par la 2e carte (moteur rev. 4 : `ARDENLINK_ENCODE_DEVICE`, conversion faite par la carte de capture directement dans les images de la carte d'encodage).
 - Écran virtuel : 5120 x 1440 à 120 Hz.
