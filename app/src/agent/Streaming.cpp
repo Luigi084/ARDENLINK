@@ -249,7 +249,7 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
                 // rpm seul d'abord (aucune mise à jour du système entraînée), dnf si une dépendance manque
                 const QString tmp = QStringLiteral("/tmp/ardenlink-moteur.rpm");
                 const bool got = run(QStringLiteral("curl"), {QStringLiteral("-fsSL"), QStringLiteral("-o"), tmp, url}, log, 300000) == 0;
-                const bool installed = got && (run(QStringLiteral("rpm"), {QStringLiteral("-U"), QStringLiteral("--replacepkgs"), tmp}, log) == 0
+                const bool installed = got && (run(QStringLiteral("rpm"), {QStringLiteral("-U"), QStringLiteral("--replacepkgs"), QStringLiteral("--nosignature"), tmp}, log) == 0
                                                || run(QStringLiteral("dnf"), {QStringLiteral("install"), QStringLiteral("-y"), tmp}, log) == 0);
                 QFile::remove(tmp);
                 if (installed) {

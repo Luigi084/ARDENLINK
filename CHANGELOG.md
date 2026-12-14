@@ -1,5 +1,8 @@
 # Historique des versions d'ARDENLINK
 
+## 0.9.2 — 14 décembre 2026
+- Mises à jour : le paquet non signé est accepté par rpm 6 (`--nosignature`, fichier téléchargé en HTTPS depuis GitHub). Si la nouvelle version demande un Qt plus récent, le système entier est mis à jour avant (au lieu de ne monter que Qt, ce qui cassait KWin).
+
 ## 0.9.1 — 14 décembre 2026
 - Écran virtuel : les modes à 120 Hz (1280 x 800, 1920 x 1080, 2560 x 1440) passent dans une 2e extension CTA, et l'extension DisplayID ne garde que le 5120 x 1440 à 60 Hz. Description validée sur le Supercalculateur (KWin démarre, modes à 120 Hz disponibles). Le 5120 x 1440 à 120 Hz est retiré.
 - Mises à jour d'ARDENLINK (et du moteur) par `rpm` seul : elles n'entraînent plus de mise à jour partielle du système (une mise à jour à moitié faite de Qt / KDE empêchait la session de démarrer). dnf n'est utilisé que si une nouvelle dépendance manque.

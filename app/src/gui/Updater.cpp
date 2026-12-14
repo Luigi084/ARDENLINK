@@ -220,14 +220,14 @@ void Updater::install(const QString &version, const QUrl &asset, const QString &
 void Updater::runInstaller(const QString &file, const QString &version)
 {
 #if defined(Q_OS_LINUX)
-    // Seul ARDENLINK est mis à jour (rpm) : aucune mise à jour du système n'est entraînée au passage
-    // (une mise à jour partielle de KDE / Qt peut empêcher la session de démarrer). dnf ne sert que si
-    // une nouvelle dépendance manque. Le script du paquet redémarre le service s'il tourne.
+    // ARDENLINK seul par rpm (paquet non signé, téléchargé en HTTPS depuis GitHub). S'il réclame une
+    // version plus récente de Qt, le système entier est mis à jour d'abord : une mise à jour partielle
+    // de Qt casse KWin, lié à la version exacte de Qt. Le script du paquet redémarre le service s'il tourne.
     QProcess p;
     p.setProcessChannelMode(QProcess::MergedChannels);
     const QString q = QLatin1Char('\'') + QString(file).replace(QLatin1Char('\''), QStringLiteral("'\\''")) + QLatin1Char('\'');
     p.start(QStringLiteral("pkexec"), {QStringLiteral("sh"), QStringLiteral("-c"),
-            QStringLiteral("rpm -U --replacepkgs %1 || dnf install -y %1").arg(q)});
+            QStringLiteral("rpm -U --replacepkgs --nosignature %1 || { dnf upgrade -y --refresh && dnf install -y %1; }").arg(q)});
     QApplication::setOverrideCursor(Qt::WaitCursor);
     p.waitForFinished(15 * 60 * 1000);
     QApplication::restoreOverrideCursor();
