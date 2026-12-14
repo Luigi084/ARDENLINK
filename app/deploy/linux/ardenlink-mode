@@ -3,8 +3,8 @@
 # Adapte l'ecran (virtuel) de l'hote au client qui se connecte.
 #
 #   ardenlink-mode                  commande de preparation de Sunshine (SUNSHINE_CLIENT_WIDTH/HEIGHT)
-#   ardenlink-mode L H              a la main : definition la plus proche de L x H
-#   ardenlink-mode --tiles L H      mode tuiles (appele par l'agent) : ecran en L x H exactement,
+#   ardenlink-mode L H [IPS]        a la main : definition la plus proche de L x H (et de IPS images/s)
+#   ardenlink-mode --tiles L H [IPS] mode tuiles (appele par l'agent) : ecran en L x H exactement,
 #                                   capture coupee en deux moities (une par moteur de streaming)
 #
 # Mode tuiles : le moteur 1 filme la moitie gauche, le moteur 2 la moitie droite. La zone de
@@ -61,7 +61,7 @@ def wh(m):
     return int(s.get("width", 0)), int(s.get("height", 0))
 
 
-def apply(W, H, exact):
+def apply(W, H, exact, fps=60):
     outs = screens()
     if outs is None:
         return False
@@ -80,8 +80,10 @@ def apply(W, H, exact):
 
     def key(m):
         w, h = wh(m)
-        return ((w, h) != (W, H), not (w <= W and h <= H), round(abs(w / h - ratio), 2), -(w * h),
-                abs(float(m.get("refreshRate", 0)) - 60))
+        fits = w <= W and h <= H
+        # tient dans l'ecran du client : la plus grande ; sinon : la plus petite qui depasse
+        return ((w, h) != (W, H), not fits, round(abs(w / h - ratio), 2), -(w * h) if fits else w * h,
+                abs(float(m.get("refreshRate", 0)) - fps))
 
     best = min(modes, key=key)
     w, h = wh(best)
@@ -97,7 +99,7 @@ def apply(W, H, exact):
         log("deja en %dx%d" % (w, h))
         return True
     cmd.append("output.%s.position.0,0" % out["name"])
-    log("client %dx%d -> ecran %s en %dx%d" % (W, H, out.get("name"), w, h))
+    log("client %dx%d@%d -> ecran %s en %dx%d@%.0f" % (W, H, fps, out.get("name"), w, h, float(best.get("refreshRate", 0))))
     r = subprocess.run(["kscreen-doctor"] + cmd, timeout=30)
     if r.returncode == 0 and exact:
         time.sleep(1.5)  # laisse le compositeur appliquer la definition avant la capture
@@ -115,10 +117,10 @@ def tile_session():
     return None
 
 
-def tiles(W, H):
+def tiles(W, H, fps=60):
     for z in ZONES:
         remove(z)
-    if not apply(W, H, exact=True):
+    if not apply(W, H, exact=True, fps=fps):
         return 1
     half = W // 2
     write(ZONES[0], "0 0 %d %d\n" % (half, H))
@@ -130,9 +132,12 @@ def tiles(W, H):
 
 def main(argv):
     if len(argv) >= 3 and argv[0] == "--tiles":
-        return tiles(int(argv[1]), int(argv[2]))
+        return tiles(int(argv[1]), int(argv[2]), int(argv[3]) if len(argv) >= 4 else 60)
+    fps = 60
     if len(argv) >= 2:
         W, H = int(argv[0]), int(argv[1])
+        if len(argv) >= 3:
+            fps = int(argv[2])
     else:
         # commande de preparation du moteur 1
         if tile_session():
@@ -141,6 +146,7 @@ def main(argv):
         try:
             W = int(os.environ["SUNSHINE_CLIENT_WIDTH"])
             H = int(os.environ["SUNSHINE_CLIENT_HEIGHT"])
+            fps = int(os.environ.get("SUNSHINE_CLIENT_FPS") or 60)
         except (KeyError, ValueError):
             log("definition du client inconnue, rien a faire")
             return 0
@@ -148,7 +154,7 @@ def main(argv):
     remove(SESSION)
     for z in ZONES:
         remove(z)
-    apply(W, H, exact=False)
+    apply(W, H, exact=False, fps=fps)
     return 0
 
 

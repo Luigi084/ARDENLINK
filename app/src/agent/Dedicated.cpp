@@ -236,6 +236,7 @@ bool setVirtualDisplay(bool on, QString *log, bool *reboot)
     const QStringList old = configuredOutputs(args);
     QString output = old.isEmpty() ? QString() : old.first();
     const QString firmwarePath = QStringLiteral("%1/%2").arg(QLatin1String(kFirmwareDir), QLatin1String(kEdidName));
+    bool edidChanged = false;
 
     if (on) {
         const QString src = packagedEdid();
@@ -244,10 +245,18 @@ bool setVirtualDisplay(bool on, QString *log, bool *reboot)
             return false;
         }
         QDir().mkpath(QLatin1String(kFirmwareDir));
-        QFile::remove(firmwarePath);
-        if (!QFile::copy(src, firmwarePath)) {
-            if (log) *log += QStringLiteral("Copie impossible vers %1\n").arg(firmwarePath);
-            return false;
+        QFile a(src), b(firmwarePath);
+        const QByteArray want = a.open(QIODevice::ReadOnly) ? a.readAll() : QByteArray();
+        const QByteArray have = b.open(QIODevice::ReadOnly) ? b.readAll() : QByteArray();
+        b.close();
+        if (want != have) {
+            // nouvelle description (ex. définitions ajoutées) : l'image de démarrage doit être refaite
+            edidChanged = true;
+            QFile::remove(firmwarePath);
+            if (!QFile::copy(src, firmwarePath)) {
+                if (log) *log += QStringLiteral("Copie impossible vers %1\n").arg(firmwarePath);
+                return false;
+            }
         }
         writeFile(QLatin1String(kDracutConf), QStringLiteral("install_items+=\" %1 \"\n").arg(firmwarePath), log);
         if (output.isEmpty())
@@ -284,7 +293,7 @@ bool setVirtualDisplay(bool on, QString *log, bool *reboot)
         QFile::remove(QLatin1String(kVirtualOutputFile));
     }
     const bool changed = !remove.isEmpty() || !add.isEmpty();
-    if (changed || (on && !readFile(QStringLiteral("/proc/cmdline")).contains(wanted.value(0)))) {
+    if (changed || edidChanged || (on && !readFile(QStringLiteral("/proc/cmdline")).contains(wanted.value(0)))) {
         // image de démarrage : le pilote de la carte graphique doit y trouver la description de l'écran
         run(QStringLiteral("dracut"), {QStringLiteral("-f"), QStringLiteral("--regenerate-all")}, log, 900000);
         if (reboot) *reboot = true;

@@ -1,5 +1,10 @@
 # Historique des versions d'ARDENLINK
 
+## 0.9.0 — 14 décembre 2026
+- **120 Hz** : l'écran virtuel de l'hôte propose aussi 1280 x 800, 1920 x 1080, 2560 x 1440 et 5120 x 1440 à 120 Hz, et prend la fréquence demandée par le client (Réglages → Client → Images par seconde), en plus de sa définition. Mode tuiles compris.
+- Hôte : la nouvelle description de l'écran virtuel est installée automatiquement à la mise à jour (prise en compte au prochain redémarrage).
+- Choix de la définition : quand aucune ne tient dans l'écran du client, la plus proche (et non la plus grande) est prise.
+
 ## 0.8.0 — 13 décembre 2026
 - **PC dédié à l'hébergement** (Réglages → Hôte, Linux) : en une case, ce PC ouvre sa session tout seul au démarrage (Plasma Login Manager, SDDM ou GDM), ne se met jamais en veille, n'éteint ni ne verrouille l'écran, et reçoit un écran virtuel (1280 x 720 à 5120 x 1440) sur une sortie vidéo libre, qui prend la définition de l'appareil qui se connecte. Plus aucune commande à taper pour préparer un hôte sans écran. Décocher annule tout (redémarrage proposé).
 - Description de l'écran virtuel fournie avec ARDENLINK (`/usr/share/ardenlink/ardenlink-virtuel.bin`, générateur `deploy/linux/make_edid.py`).

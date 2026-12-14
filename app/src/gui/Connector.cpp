@@ -272,7 +272,8 @@ void Connector::requestLayout()
     if (m_sig)
         m_sig->signal(m_hostConn, m_session, {{QStringLiteral("kind"), QStringLiteral("layout_request")},
                                               {QStringLiteral("width"), m_tileScreen.width()},
-                                              {QStringLiteral("height"), m_tileScreen.height()}});
+                                              {QStringLiteral("height"), m_tileScreen.height()},
+                                              {QStringLiteral("fps"), QSettings().value(QStringLiteral("client/fps"), QStringLiteral("60")).toInt()}});
     QTimer::singleShot(30000, this, [this] {
         fail(QStringLiteral("%1 n'a pas préparé son écran à temps.").arg(m_hostName));
     });
