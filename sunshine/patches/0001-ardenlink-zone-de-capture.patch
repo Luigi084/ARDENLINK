@@ -134,6 +134,55 @@ index 4119755..dc1b8fc 100644
            img->src_w = captured_cursor.src_w;
            img->src_h = captured_cursor.src_h;
            img->width = captured_cursor.dst_w;
+diff --git a/src/platform/linux/vaapi.cpp b/src/platform/linux/vaapi.cpp
+index feb1c21..0ac287b 100644
+--- a/src/platform/linux/vaapi.cpp
++++ b/src/platform/linux/vaapi.cpp
+@@ -5,6 +5,7 @@
+ // standard includes
+ #include <array>
+ #include <cstddef>
++#include <cstdlib>
+ #include <fcntl.h>
+ #include <format>
+ #include <sstream>
+@@ -143,6 +144,19 @@ namespace va {
+     int init(int in_width, int in_height, file_t &&render_device) {
+       file = std::move(render_device);
+ 
++      // ARDENLINK : encodage par une autre carte graphique que celle qui capture l'ecran
++      // (mode tuiles sur un hote a deux cartes : chaque carte encode une moitie). La conversion
++      // en NV12 reste faite par la carte de capture (EGL), directement dans les surfaces de la
++      // carte d'encodage (dma-buf partage entre les deux cartes).
++      if (const char *dev = std::getenv("ARDENLINK_ENCODE_DEVICE"); dev && *dev) {
++        encode_file = ::open(dev, O_RDWR);
++        if (encode_file.el < 0) {
++          BOOST_LOG(warning) << "ARDENLINK: carte d'encodage "sv << dev << " inaccessible, encodage par la carte de capture"sv;
++        } else {
++          BOOST_LOG(info) << "ARDENLINK: encodage par "sv << dev;
++        }
++      }
++
+       if (!gbm::create_device) {
+         BOOST_LOG(warning) << "libgbm not initialized"sv;
+         return -1;
+@@ -488,6 +502,7 @@ namespace va {
+ 
+     va::display_t::pointer va_display;  ///< VA display used to allocate and destroy surfaces.
+     file_t file;  ///< DRM render-node file descriptor used by VAAPI and EGL.
++    file_t encode_file;  ///< ARDENLINK : carte d'encodage (VAAPI) si differente de la carte de capture.
+ 
+     gbm::gbm_t gbm;  ///< GBM device used for buffer allocation.
+     egl::display_t display;  ///< EGL display created from the DRM render node.
+@@ -642,7 +657,7 @@ namespace va {
+    */
+   int vaapi_init_avcodec_hardware_input_buffer(platf::avcodec_encode_device_t *base, AVBufferRef **hw_device_buf) {
+     auto va = (va::va_t *) base;
+-    auto fd = dup(va->file.el);
++    auto fd = dup(va->encode_file.el >= 0 ? va->encode_file.el : va->file.el);
+ 
+     auto *priv = (VAAPIDevicePriv *) av_mallocz(sizeof(VAAPIDevicePriv));
+     priv->drm_fd = fd;
 diff --git a/src/platform/virtualhid_input.cpp b/src/platform/virtualhid_input.cpp
 index 854c796..1dd5e89 100644
 --- a/src/platform/virtualhid_input.cpp

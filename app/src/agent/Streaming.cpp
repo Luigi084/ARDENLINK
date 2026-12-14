@@ -28,8 +28,7 @@ namespace ardenlink {
 static constexpr const char *kSunshineUnit = "app-dev.lizardbyte.app.Sunshine";
 static constexpr const char *kTileUnit = "ardenlink-tuile2";
 
-// Sorties des écrans virtuels ARDENLINK, dans l'ordre (drm.edid_firmware=DP-1:edid/ardenlink-...,DP-4:...).
-// Avec deux sorties (une par carte graphique), chaque moteur du mode tuiles filme et encode la sienne.
+// Sorties des écrans virtuels ARDENLINK, dans l'ordre (drm.edid_firmware=DP-1:edid/ardenlink-...).
 static QStringList virtualOutputs()
 {
     QStringList outs;
@@ -41,6 +40,29 @@ static QStringList virtualOutputs()
                     if (e.contains(QLatin1String("ardenlink")))
                         outs << e.section(QLatin1Char(':'), 0, 0);
     return outs;
+}
+
+// Mode tuiles sur un hôte à deux cartes graphiques : nœud de rendu (/dev/dri/renderD129) d'une autre
+// carte que celle de l'écran filmé. Le 2e moteur y encode sa moitié : chaque carte n'encode que la
+// moitié de l'écran (deux fois plus d'images par seconde), et le bureau reste un seul écran.
+static QString otherRenderNode(const QString &output)
+{
+    const QDir drm(QStringLiteral("/sys/class/drm"));
+    const QStringList conn = drm.entryList({QStringLiteral("card*-") + (output.isEmpty() ? QStringLiteral("*") : output)}, QDir::Dirs | QDir::System, QDir::Name);
+    if (conn.isEmpty())
+        return {};
+    const QString card = conn.first().section(QLatin1Char('-'), 0, 0);
+    const QString dev = QFileInfo(drm.filePath(card + QStringLiteral("/device"))).canonicalFilePath();
+    for (const QString &r : drm.entryList({QStringLiteral("renderD*")}, QDir::Dirs | QDir::System, QDir::Name)) {
+        const QString rdev = QFileInfo(drm.filePath(r + QStringLiteral("/device"))).canonicalFilePath();
+        if (rdev.isEmpty() || rdev == dev)
+            continue;
+        // même pilote (amdgpu) : les deux cartes partagent leurs images (dma-buf)
+        if (QFileInfo(rdev + QStringLiteral("/driver")).canonicalFilePath() != QFileInfo(dev + QStringLiteral("/driver")).canonicalFilePath())
+            continue;
+        return QStringLiteral("/dev/dri/") + r;
+    }
+    return {};
 }
 static constexpr const char *kReleasesApi = "https://api.github.com/repos/Luigi084/ARDENLINK/releases?per_page=30";
 
@@ -350,11 +372,11 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
             lines.removeLast();
         if (!std::any_of(lines.begin(), lines.end(), [](const QString &l) { return l.startsWith(QLatin1String("global_prep_cmd")); }))
             lines << QStringLiteral("global_prep_cmd = [{\"do\":\"%1\",\"undo\":\"\"}]").arg(modeScript());
-        // deux écrans virtuels : le 1er moteur filme toujours le premier
+        // le moteur filme l'écran virtuel (et non une autre sortie)
         lines.erase(std::remove_if(lines.begin(), lines.end(), [](const QString &l) {
                         return l.startsWith(QLatin1String("output_name"));
                     }), lines.end());
-        if (outputs.size() > 1)
+        if (!outputs.isEmpty())
             lines << QStringLiteral("output_name = %1").arg(outputs.first());
         writeUserFile(user, confPath, (lines.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8(), log);
     }
@@ -378,7 +400,10 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
         "cert = %3credentials/cacert.pem\n"
         "system_tray = disabled\n"
         "capture = kms\n%5").arg(host).arg(kTileBasePort).arg(t2, user.home,
-            outputs.size() > 1 ? QStringLiteral("output_name = %1\n").arg(outputs.at(1)) : QString()).toUtf8(), log);
+            !outputs.isEmpty() ? QStringLiteral("output_name = %1\n").arg(outputs.first()) : QString()).toUtf8(), log);
+    const QString encodeNode = otherRenderNode(outputs.value(0));
+    if (log && !encodeNode.isEmpty())
+        *log += QStringLiteral("Mode tuiles : la moitié droite est encodée par %1\n").arg(encodeNode);
     writeUserFile(user, units + QString::fromLatin1(kTileUnit) + QStringLiteral(".service"), QStringLiteral(
         "# ARDENLINK : 2e moteur du mode tuiles. Fichier gere par ARDENLINK.\n"
         "[Unit]\n"
@@ -390,12 +415,14 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
         "[Service]\n"
         "ExecStartPre=/bin/sleep 8\n"
         "Environment=ARDENLINK_CROP_FILE=%t/ardenlink-zone-2\n"
+        "%3"
         "ExecStart=%2 %h/.config/sunshine/tuile2/sunshine.conf\n"
         "Restart=on-failure\n"
         "RestartSec=5s\n"
         "\n"
         "[Install]\n"
-        "WantedBy=graphical-session.target\n").arg(QString::fromLatin1(kSunshineUnit), sunshine).toUtf8(), log);
+        "WantedBy=graphical-session.target\n").arg(QString::fromLatin1(kSunshineUnit), sunshine,
+            encodeNode.isEmpty() ? QString() : QStringLiteral("Environment=ARDENLINK_ENCODE_DEVICE=%1\n").arg(encodeNode)).toUtf8(), log);
 
     // 6d. Souris virtuelle du moteur (libvirtualhid, 1209:0003) sans acceleration sous KDE :
     //     en mode tuiles, un glisser d'une moitie a l'autre passe en deplacements relatifs,

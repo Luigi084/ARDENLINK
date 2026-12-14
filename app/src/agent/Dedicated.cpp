@@ -199,24 +199,13 @@ QStringList configuredOutputs(const QStringList &args)
     return outs;
 }
 
-// Carte graphique d'une sortie (« card1 » pour DP-1), vide si inconnue
-QString cardOf(const QString &output)
-{
-    const QStringList entries = QDir(QStringLiteral("/sys/class/drm")).entryList({QStringLiteral("card*-") + output}, QDir::Dirs | QDir::System);
-    return entries.isEmpty() ? QString() : entries.first().section(QLatin1Char('-'), 0, 0);
-}
-
-// Première sortie libre : DisplayPort de préférence (les Vega / RDNA en ont plusieurs).
-// otherCard : seulement sur une autre carte que celle-ci.
-QString freeOutput(const QString &otherCard = QString())
+// Première sortie libre : DisplayPort de préférence (les Vega / RDNA en ont plusieurs)
+QString freeOutput()
 {
     QString hdmi;
     const QStringList entries = QDir(QStringLiteral("/sys/class/drm")).entryList({QStringLiteral("card*-*")}, QDir::Dirs | QDir::System, QDir::Name);
     for (const QString &e : entries) {
-        const QString card = e.section(QLatin1Char('-'), 0, 0);
         const QString name = e.section(QLatin1Char('-'), 1);   // card1-DP-1 -> DP-1
-        if (!otherCard.isEmpty() && card == otherCard)
-            continue;
         if (readFile(QStringLiteral("/sys/class/drm/%1/status").arg(e)).trimmed() != QLatin1String("disconnected"))
             continue;
         if (name.startsWith(QLatin1String("DP-")))
@@ -278,15 +267,7 @@ bool setVirtualDisplay(bool on, QString *log, bool *reboot)
             }
             outputs << first;
         }
-        // 2e carte graphique : un 2e écran virtuel, pour que chaque moitié du mode tuiles
-        // soit filmée et encodée par sa propre carte (deux fois plus d'images par seconde)
-        if (outputs.size() < 2) {
-            const QString card = cardOf(outputs.first());
-            const QString second = card.isEmpty() ? QString() : freeOutput(card);
-            if (!second.isEmpty())
-                outputs << second;
-        }
-        while (outputs.size() > 2)
+        while (outputs.size() > 1)
             outputs.removeLast();
         writeFile(QLatin1String(kVirtualOutputFile), outputs.join(QLatin1Char('\n')) + QLatin1Char('\n'), log);
     }

@@ -7,10 +7,10 @@
 #   ardenlink-mode --tiles L H [IPS] mode tuiles (appele par l'agent) : ecran en L x H exactement,
 #                                   capture coupee en deux moities (une par moteur de streaming)
 #
-# Mode tuiles : le moteur 1 filme la moitie gauche, le moteur 2 la moitie droite. Avec un 2e ecran
-# virtuel sur la 2e carte graphique, chaque moitie est un ecran (et chaque carte encode la sienne) ;
-# sinon, un seul ecran L x H est coupe en deux zones. La zone de chaque moteur est lue par Sunshine
-# dans $XDG_RUNTIME_DIR/ardenlink-zone-1 et -2 (« x y largeur hauteur », relative a son ecran).
+# Mode tuiles : un seul ecran L x H (le bureau reste d'un seul tenant), coupe en deux zones : le
+# moteur 1 filme la moitie gauche, le moteur 2 la moitie droite. Sur un hote a deux cartes, le
+# moteur 2 encode sa moitie avec la 2e carte (ARDENLINK_ENCODE_DEVICE). La zone de chaque moteur
+# est lue par Sunshine dans $XDG_RUNTIME_DIR/ardenlink-zone-1 et -2 (« x y largeur hauteur »).
 # Le fichier ardenlink-session marque une session en tuiles : la commande de preparation du
 # moteur 1, lancee juste apres, ne doit alors rien changer.
 import json, os, subprocess, sys, time
@@ -40,11 +40,8 @@ def virtual_outputs():
     return outs or ["DP-1"]
 
 
-# 1er ecran virtuel (1re carte graphique) ; 2e ecran virtuel sur la 2e carte, s'il existe :
-# en mode tuiles, chaque moitie est alors un vrai ecran, filme et encode par sa propre carte.
-VIRTUAL_OUTPUTS = virtual_outputs()
-VIRTUAL_OUTPUT = VIRTUAL_OUTPUTS[0]
-SECOND_OUTPUT = VIRTUAL_OUTPUTS[1] if len(VIRTUAL_OUTPUTS) > 1 else None
+# ecran virtuel de l'hote (les autres sorties sont eteintes pendant une session)
+VIRTUAL_OUTPUT = virtual_outputs()[0]
 
 
 def log(msg):
@@ -143,47 +140,9 @@ def tile_session():
     return None
 
 
-def tiles_dual(W, H, fps):
-    """Une moitie par ecran virtuel (un par carte graphique), cote a cote."""
-    outs = screens()
-    if not outs:
-        return False
-    by_name = {o.get("name"): o for o in outs if o.get("connected")}
-    a, b = by_name.get(VIRTUAL_OUTPUT), by_name.get(SECOND_OUTPUT)
-    if not a or not b:
-        log("2e ecran virtuel %s absent : une seule carte pour les deux moities" % SECOND_OUTPUT)
-        return False
-    half = W // 2
-    chosen = []
-    for o, w in ((a, half), (b, W - half)):
-        modes = [m for m in o.get("modes", []) if wh(m)[0] > 0]
-        if not modes:
-            log("aucune definition sur %s" % o.get("name"))
-            return False
-        chosen.append(pick(modes, w, H, fps))
-    (wa, ha), (wb, hb) = wh(chosen[0]), wh(chosen[1])
-    cmd = ["output.%s.disable" % o["name"] for o in by_name.values() if o is not a and o is not b and o.get("enabled")]
-    for o, m, x in ((a, chosen[0], 0), (b, chosen[1], wa)):
-        cmd += ["output.%s.enable" % o["name"], "output.%s.mode.%s" % (o["name"], m["id"]),
-                "output.%s.position.%d,0" % (o["name"], x)]
-    r = subprocess.run(["kscreen-doctor"] + cmd, timeout=30)
-    if r.returncode != 0:
-        return False
-    time.sleep(1.5)  # laisse le compositeur appliquer les definitions avant la capture
-    # zone = l'ecran entier de chaque moteur : la souris reste bornee au bureau entier (passage d'une moitie a l'autre)
-    write(ZONES[0], "0 0 %d %d\n" % (wa, ha))
-    write(ZONES[1], "0 0 %d %d\n" % (wb, hb))
-    write(SESSION, "tiles %d %d %d\n" % (W, H, int(time.time())))
-    log("mode tuiles : %s %dx%d@%.0f + %s %dx%d@%.0f (une carte par moitie)"
-        % (a["name"], wa, ha, float(chosen[0].get("refreshRate", 0)), b["name"], wb, hb, float(chosen[1].get("refreshRate", 0))))
-    return True
-
-
 def tiles(W, H, fps=60):
     for z in ZONES:
         remove(z)
-    if SECOND_OUTPUT and tiles_dual(W, H, fps):
-        return 0
     if not apply(W, H, exact=True, fps=fps):
         return 1
     half = W // 2

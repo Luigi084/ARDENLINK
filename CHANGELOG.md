@@ -1,5 +1,10 @@
 # Historique des versions d'ARDENLINK
 
+## 0.11.0 — 14 décembre 2026
+- Mode tuiles : retour à un seul écran de 5120 x 1440 (bureau d'un seul tenant, fenêtres en plein écran sur toute la largeur). Sur un hôte à deux cartes graphiques, la moitié droite est encodée par la 2e carte (moteur rev. 4 : `ARDENLINK_ENCODE_DEVICE`, conversion faite par la carte de capture directement dans les images de la carte d'encodage).
+- Écran virtuel : 5120 x 1440 à 120 Hz.
+- La 0.10.0 (un écran par carte) est abandonnée : le bureau était coupé en deux écrans.
+
 ## 0.10.0 — 14 décembre 2026
 - Mode tuiles sur deux cartes graphiques : un écran virtuel par carte, côte à côte. Chaque moitié est filmée et encodée par sa propre carte (moteur 1 sur le 1er écran, moteur 2 sur le 2e), ce qui permet le 5120 x 1440 à 120 Hz sur un hôte à deux Vega. Avec une seule carte, l'ancien découpage d'un écran en deux zones reste utilisé.
 - « PC dédié à l'hébergement » : ajoute un 2e écran virtuel sur une sortie libre de la 2e carte graphique, s'il y en a une.

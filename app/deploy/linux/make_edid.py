@@ -49,8 +49,8 @@ BASE = [(3840, 1080, 60), (1920, 1080, 60), (1280, 800, 60)]          # le 1er e
 CTA = [(2560, 1440, 60), (3840, 2160, 60), (3440, 1440, 60), (1920, 1200, 60), (2560, 1600, 60), (1280, 720, 60)]
 # 2e extension CTA : modes a 120 Hz (dans l'extension DisplayID, plusieurs modes font planter KWin)
 CTA2 = [(1920, 1080, 120), (1280, 800, 120), (2560, 1440, 120)]
-# DisplayID : un seul mode, au-dela de 4095 pixels de large
-DISPLAYID = [(5120, 1440, 60)]
+# DisplayID : definitions au-dela de 4095 pixels de large (5120 x 1440 a 60 et 120 Hz)
+DISPLAYID = [(5120, 1440, 60), (5120, 1440, 120)]
 
 def build():
     e = bytearray(128)
