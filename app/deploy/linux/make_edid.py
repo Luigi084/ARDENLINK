@@ -3,7 +3,7 @@
 # Genere la description (EDID) de l'ecran virtuel ARDENLINK : ardenlink-virtuel.bin
 #   python3 make_edid.py [sortie.bin]
 # Bloc de base + extension CTA-861 : definitions jusqu'a 4095 pixels de large (DTD).
-# Extension DisplayID 1.3 : definitions plus larges (5120 x 1440) et a 120 Hz.
+# 2e extension CTA-861 : modes a 120 Hz. Extension DisplayID 1.3 : 5120 x 1440.
 # Timings : CVT a intervalle de suppression reduit (CVT-RB).
 import math
 import struct
@@ -47,7 +47,10 @@ def displayid_t1(m):
 
 BASE = [(3840, 1080, 60), (1920, 1080, 60), (1280, 800, 60)]          # le 1er est la definition preferee
 CTA = [(2560, 1440, 60), (3840, 2160, 60), (3440, 1440, 60), (1920, 1200, 60), (2560, 1600, 60), (1280, 720, 60)]
-DISPLAYID = [(5120, 1440, 60), (5120, 1440, 120), (2560, 1440, 120), (1920, 1080, 120), (1280, 800, 120)]
+# 2e extension CTA : modes a 120 Hz (dans l'extension DisplayID, plusieurs modes font planter KWin)
+CTA2 = [(1920, 1080, 120), (1280, 800, 120), (2560, 1440, 120)]
+# DisplayID : un seul mode, au-dela de 4095 pixels de large
+DISPLAYID = [(5120, 1440, 60)]
 
 def build():
     e = bytearray(128)
@@ -67,7 +70,7 @@ def build():
     for i in range(5 + len(n), 18):
         nm[i] = 0x20
     e[off:off + 18] = nm
-    e[126] = 2
+    e[126] = 3
     e[127] = (-sum(e[:127])) & 255
 
     x = bytearray(128)
@@ -79,10 +82,20 @@ def build():
     assert off <= 127
     x[127] = (-sum(x[:127])) & 255
 
+    x2 = bytearray(128)
+    x2[0] = 0x02; x2[1] = 0x03; x2[2] = 4; x2[3] = 0x80
+    off = 4
+    for w, h, hz in CTA2:
+        x2[off:off + 18] = dtd(cvt_rb(w, h, hz)); off += 18
+    x2[127] = (-sum(x2[:127])) & 255
+
     tim = bytearray()
     for w, h, hz in DISPLAYID:
         tim += displayid_t1(cvt_rb(w, h, hz))
-    blocks = bytes([0x03, 0x00, len(tim)]) + tim
+    # bloc d'identification du produit : sans lui, KWin (Plasma 6) plante en lisant l'extension
+    name = b'ARDENLINK'
+    pid = bytes([0x00, 0x00, 0x00, 0x11, 0x38, 1, 0, 0, 0, 49, 2026 - 2000, len(name)]) + name
+    blocks = bytes([0x00, 0x00, len(pid)]) + pid + bytes([0x03, 0x00, len(tim)]) + tim
     sec = bytearray([0x12, len(blocks), 0x03, 0x00]) + blocks
     sec.append((-sum(sec)) & 255)
     assert len(sec) <= 126, "extension DisplayID pleine"
@@ -90,7 +103,7 @@ def build():
     did[0] = 0x70
     did[1:1 + len(sec)] = sec
     did[127] = (-sum(did[:127])) & 255
-    return bytes(e + x + did)
+    return bytes(e + x + x2 + did)
 
 if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else 'ardenlink-virtuel.bin'

@@ -246,7 +246,13 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
         if (!upToDate) {
             if (!url.isEmpty()) {
                 log::info(QStringLiteral("Installation du moteur de streaming ARDENLINK..."));
-                if (run(QStringLiteral("dnf"), {QStringLiteral("install"), QStringLiteral("-y"), url}, log) == 0) {
+                // rpm seul d'abord (aucune mise à jour du système entraînée), dnf si une dépendance manque
+                const QString tmp = QStringLiteral("/tmp/ardenlink-moteur.rpm");
+                const bool got = run(QStringLiteral("curl"), {QStringLiteral("-fsSL"), QStringLiteral("-o"), tmp, url}, log, 300000) == 0;
+                const bool installed = got && (run(QStringLiteral("rpm"), {QStringLiteral("-U"), QStringLiteral("--replacepkgs"), tmp}, log) == 0
+                                               || run(QStringLiteral("dnf"), {QStringLiteral("install"), QStringLiteral("-y"), tmp}, log) == 0);
+                QFile::remove(tmp);
+                if (installed) {
                     // le depot COPR remplacerait notre version a sa prochaine mise a jour
                     run(QStringLiteral("dnf"), {QStringLiteral("copr"), QStringLiteral("disable"), QStringLiteral("lizardbyte/beta")}, nullptr, 60000);
                 } else if (log) {
