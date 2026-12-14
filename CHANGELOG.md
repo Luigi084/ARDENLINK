@@ -1,5 +1,9 @@
 # Historique des versions d'ARDENLINK
 
+## 0.10.0 — 14 décembre 2026
+- Mode tuiles sur deux cartes graphiques : un écran virtuel par carte, côte à côte. Chaque moitié est filmée et encodée par sa propre carte (moteur 1 sur le 1er écran, moteur 2 sur le 2e), ce qui permet le 5120 x 1440 à 120 Hz sur un hôte à deux Vega. Avec une seule carte, l'ancien découpage d'un écran en deux zones reste utilisé.
+- « PC dédié à l'hébergement » : ajoute un 2e écran virtuel sur une sortie libre de la 2e carte graphique, s'il y en a une.
+
 ## 0.9.2 — 14 décembre 2026
 - Mises à jour : le paquet non signé est accepté par rpm 6 (`--nosignature`, fichier téléchargé en HTTPS depuis GitHub). Si la nouvelle version demande un Qt plus récent, le système entier est mis à jour avant (au lieu de ne monter que Qt, ce qui cassait KWin).
 

@@ -27,6 +27,21 @@ namespace ardenlink {
 
 static constexpr const char *kSunshineUnit = "app-dev.lizardbyte.app.Sunshine";
 static constexpr const char *kTileUnit = "ardenlink-tuile2";
+
+// Sorties des écrans virtuels ARDENLINK, dans l'ordre (drm.edid_firmware=DP-1:edid/ardenlink-...,DP-4:...).
+// Avec deux sorties (une par carte graphique), chaque moteur du mode tuiles filme et encode la sienne.
+static QStringList virtualOutputs()
+{
+    QStringList outs;
+    QFile f(QStringLiteral("/proc/cmdline"));
+    if (f.open(QIODevice::ReadOnly))
+        for (const QString &a : QString::fromUtf8(f.readAll()).split(QLatin1Char(' '), Qt::SkipEmptyParts))
+            if (a.startsWith(QLatin1String("drm.edid_firmware=")) && a.contains(QLatin1String("ardenlink")))
+                for (const QString &e : a.mid(18).trimmed().split(QLatin1Char(',')))
+                    if (e.contains(QLatin1String("ardenlink")))
+                        outs << e.section(QLatin1Char(':'), 0, 0);
+    return outs;
+}
 static constexpr const char *kReleasesApi = "https://api.github.com/repos/Luigi084/ARDENLINK/releases?per_page=30";
 
 namespace streaming {
@@ -320,6 +335,7 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
                        "echo 'capture = kms' >> ~/.config/sunshine/sunshine.conf)")}, log, 30000);
 
     // 6b. Ecran de l'hote adapte au client a chaque session : commande de preparation du 1er moteur
+    const QStringList outputs = virtualOutputs();
     {
         const QString confPath = user.home + QStringLiteral("/.config/sunshine/sunshine.conf");
         QFile f(confPath);
@@ -334,6 +350,12 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
             lines.removeLast();
         if (!std::any_of(lines.begin(), lines.end(), [](const QString &l) { return l.startsWith(QLatin1String("global_prep_cmd")); }))
             lines << QStringLiteral("global_prep_cmd = [{\"do\":\"%1\",\"undo\":\"\"}]").arg(modeScript());
+        // deux écrans virtuels : le 1er moteur filme toujours le premier
+        lines.erase(std::remove_if(lines.begin(), lines.end(), [](const QString &l) {
+                        return l.startsWith(QLatin1String("output_name"));
+                    }), lines.end());
+        if (outputs.size() > 1)
+            lines << QStringLiteral("output_name = %1").arg(outputs.first());
         writeUserFile(user, confPath, (lines.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8(), log);
     }
 
@@ -355,7 +377,8 @@ bool setup(AgentConfig &cfg, const QString &desktopUser, QString *log)
         "pkey = %3credentials/cakey.pem\n"
         "cert = %3credentials/cacert.pem\n"
         "system_tray = disabled\n"
-        "capture = kms\n").arg(host).arg(kTileBasePort).arg(t2, user.home).toUtf8(), log);
+        "capture = kms\n%5").arg(host).arg(kTileBasePort).arg(t2, user.home,
+            outputs.size() > 1 ? QStringLiteral("output_name = %1\n").arg(outputs.at(1)) : QString()).toUtf8(), log);
     writeUserFile(user, units + QString::fromLatin1(kTileUnit) + QStringLiteral(".service"), QStringLiteral(
         "# ARDENLINK : 2e moteur du mode tuiles. Fichier gere par ARDENLINK.\n"
         "[Unit]\n"

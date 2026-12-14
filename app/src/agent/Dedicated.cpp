@@ -199,13 +199,24 @@ QStringList configuredOutputs(const QStringList &args)
     return outs;
 }
 
-// Première sortie libre : DisplayPort de préférence (les Vega / RDNA en ont plusieurs)
-QString freeOutput()
+// Carte graphique d'une sortie (« card1 » pour DP-1), vide si inconnue
+QString cardOf(const QString &output)
+{
+    const QStringList entries = QDir(QStringLiteral("/sys/class/drm")).entryList({QStringLiteral("card*-") + output}, QDir::Dirs | QDir::System);
+    return entries.isEmpty() ? QString() : entries.first().section(QLatin1Char('-'), 0, 0);
+}
+
+// Première sortie libre : DisplayPort de préférence (les Vega / RDNA en ont plusieurs).
+// otherCard : seulement sur une autre carte que celle-ci.
+QString freeOutput(const QString &otherCard = QString())
 {
     QString hdmi;
     const QStringList entries = QDir(QStringLiteral("/sys/class/drm")).entryList({QStringLiteral("card*-*")}, QDir::Dirs | QDir::System, QDir::Name);
     for (const QString &e : entries) {
+        const QString card = e.section(QLatin1Char('-'), 0, 0);
         const QString name = e.section(QLatin1Char('-'), 1);   // card1-DP-1 -> DP-1
+        if (!otherCard.isEmpty() && card == otherCard)
+            continue;
         if (readFile(QStringLiteral("/sys/class/drm/%1/status").arg(e)).trimmed() != QLatin1String("disconnected"))
             continue;
         if (name.startsWith(QLatin1String("DP-")))
@@ -234,7 +245,7 @@ bool setVirtualDisplay(bool on, QString *log, bool *reboot)
     }
     const QStringList args = currentKernelArgs();
     const QStringList old = configuredOutputs(args);
-    QString output = old.isEmpty() ? QString() : old.first();
+    QStringList outputs = old;
     const QString firmwarePath = QStringLiteral("%1/%2").arg(QLatin1String(kFirmwareDir), QLatin1String(kEdidName));
     bool edidChanged = false;
 
@@ -259,19 +270,37 @@ bool setVirtualDisplay(bool on, QString *log, bool *reboot)
             }
         }
         writeFile(QLatin1String(kDracutConf), QStringLiteral("install_items+=\" %1 \"\n").arg(firmwarePath), log);
-        if (output.isEmpty())
-            output = freeOutput();
-        if (output.isEmpty()) {
-            if (log) *log += QStringLiteral("Aucune sortie vidéo libre pour l'écran virtuel.\n");
-            return false;
+        if (outputs.isEmpty()) {
+            const QString first = freeOutput();
+            if (first.isEmpty()) {
+                if (log) *log += QStringLiteral("Aucune sortie vidéo libre pour l'écran virtuel.\n");
+                return false;
+            }
+            outputs << first;
         }
-        writeFile(QLatin1String(kVirtualOutputFile), output + QLatin1Char('\n'), log);
+        // 2e carte graphique : un 2e écran virtuel, pour que chaque moitié du mode tuiles
+        // soit filmée et encodée par sa propre carte (deux fois plus d'images par seconde)
+        if (outputs.size() < 2) {
+            const QString card = cardOf(outputs.first());
+            const QString second = card.isEmpty() ? QString() : freeOutput(card);
+            if (!second.isEmpty())
+                outputs << second;
+        }
+        while (outputs.size() > 2)
+            outputs.removeLast();
+        writeFile(QLatin1String(kVirtualOutputFile), outputs.join(QLatin1Char('\n')) + QLatin1Char('\n'), log);
     }
 
     // arguments voulus ; tout ancien argument ARDENLINK est retiré
-    const QStringList wanted = on ? QStringList{QStringLiteral("drm.edid_firmware=%1:edid/%2").arg(output, QLatin1String(kEdidName)),
-                                                QStringLiteral("video=%1:e").arg(output)}
-                                  : QStringList{};
+    QStringList wanted;
+    if (on) {
+        QStringList fw;
+        for (const QString &o : outputs)
+            fw << QStringLiteral("%1:edid/%2").arg(o, QLatin1String(kEdidName));
+        wanted << QStringLiteral("drm.edid_firmware=") + fw.join(QLatin1Char(','));
+        for (const QString &o : outputs)
+            wanted << QStringLiteral("video=%1:e").arg(o);
+    }
     QStringList remove;
     for (const QString &a : args) {
         const bool ours = (a.startsWith(QLatin1String("drm.edid_firmware=")) && a.contains(QLatin1String("ardenlink")))
