@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(ARDENLINK VERSION 0.12.0 LANGUAGES CXX
+project(ARDENLINK VERSION 0.13.0 LANGUAGES CXX
         DESCRIPTION "ARDENLINK - acces a distance a faible latence entre ses PC (Luigi Laplace)")
 
 set(CMAKE_CXX_STANDARD 20)
@@ -95,6 +95,7 @@ add_executable(ardenlink WIN32 MACOSX_BUNDLE
     src/gui/Autostart.h      src/gui/Autostart.cpp
     src/gui/Updater.h        src/gui/Updater.cpp
     src/gui/Connector.h      src/gui/Connector.cpp
+    src/gui/StreamWindow.h   src/gui/StreamWindow.cpp
 )
 target_link_libraries(ardenlink PRIVATE ardenlink_core ardenlink_tunnel Qt6::Widgets)
 if(WIN32)

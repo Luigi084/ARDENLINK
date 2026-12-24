@@ -11,6 +11,7 @@
 #include "HostSetup.h"
 #include "LoginDialog.h"
 #include "MainWindow.h"
+#include "StreamWindow.h"
 #include "Theme.h"
 #include "Updater.h"
 #include "Version.h"
@@ -215,6 +216,8 @@ int main(int argc, char *argv[])
             return 0;
         }
     }
+    // fermeture brutale pendant un affichage : la barre des tâches cachée est remise
+    StreamWindow::restoreTaskbars();
 
     // L'appli vit dans la barre : fermer la fenêtre ne la quitte pas (sauf s'il n'y a pas de barre).
     QApplication::setQuitOnLastWindowClosed(!QSystemTrayIcon::isSystemTrayAvailable());

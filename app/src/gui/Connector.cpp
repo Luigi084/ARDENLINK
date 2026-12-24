@@ -1,5 +1,6 @@
 // ARDENLINK - Luigi Laplace - GPLv3
 #include "Connector.h"
+#include "StreamWindow.h"
 #include "Api.h"
 #include "Tunnel.h"
 #include "Hotkeys.h"
@@ -425,6 +426,13 @@ private:
     QList<QProcess *> m_procs;
 };
 
+// Fenêtre d'ARDENLINK pour l'affichage : Windows, en plein écran (réglage par défaut)
+static bool useStreamWindow()
+{
+    return StreamWindow::supported() &&
+           QSettings().value(QStringLiteral("client/window_mode")).toString() != QLatin1String("windowed");
+}
+
 void Connector::launch()
 {
     emit status(QStringLiteral("Ouverture de %1…").arg(m_hostName));
@@ -452,6 +460,26 @@ void Connector::launch()
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("ARDENLINK_HOTKEYS"), hotkeySpec());
     p.setProcessEnvironment(env);
+    // Windows, plein écran : l'affichage s'ouvre dans la fenêtre d'ARDENLINK (barre des tâches
+    // cachée, raccourcis clavier vers le PC distant, fenêtres du PC client posables par-dessus)
+    if (useStreamWindow()) {
+        QScreen *screen = QGuiApplication::primaryScreen();
+        auto *win = new StreamWindow(QStringLiteral("%1 - ARDENLINK").arg(m_hostName), screen);
+        win->adopt(m_tunnel);
+        QStringList wargs = streamArgs(m_targets.first().address, res, true);
+        const int i = wargs.indexOf(QStringLiteral("--video-codec"));
+        if (i >= 0 && hostHasAv1 && res.section(QLatin1Char('x'), 0, 0).toInt() > 4096 && wargs.value(i + 1) == QLatin1String("auto"))
+            wargs[i + 1] = QStringLiteral("AV1");
+        const QSize px = win->pixelSize();
+        if (!win->start(streamBinary(), {wargs}, {env}, {QRect(QPoint(0, 0), px)})) {
+            win->close();
+            fail(QStringLiteral("Impossible d'ouvrir l'affichage de %1.").arg(m_hostName));
+            return;
+        }
+        m_done = true;
+        emit finished(true, {});
+        return;
+    }
     p.setProgram(streamBinary());
     QStringList args = streamArgs(m_targets.first().address, res, false);
     // au-delà de 4096 pixels de large, seul l'AV1 est sûr côté encodeur (H.264 / HEVC limités à 4096
@@ -501,9 +529,23 @@ void Connector::launchTiles()
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
         env.insert(QStringLiteral("ARDENLINK_HOTKEYS"), hotkeySpec());
         env.insert(QStringLiteral("ARDENLINK_WINDOW"), QStringLiteral("%1,%2,%3,%4").arg(x + (i == 0 ? 0 : half)).arg(y).arg(tw).arg(H));
+        env.insert(QStringLiteral("ARDENLINK_TILE"), QStringLiteral("1"));   // souris partagée entre les moitiés
         if (i == 1)
             env.insert(QStringLiteral("ARDENLINK_NO_AUDIO"), QStringLiteral("1"));
         envs << env;
+    }
+    // Windows : une seule fenêtre (celle d'ARDENLINK), les deux moitiés y sont posées côte à côte
+    if (useStreamWindow()) {
+        auto *win = new StreamWindow(QStringLiteral("%1 - ARDENLINK").arg(m_hostName), const_cast<QScreen *>(screen));
+        win->adopt(m_tunnel);
+        if (!win->start(streamBinary(), args, envs, {QRect(0, 0, half, H), QRect(half, 0, W - half, H)})) {
+            win->close();
+            fail(QStringLiteral("Impossible d'ouvrir l'affichage de %1.").arg(m_hostName));
+            return;
+        }
+        m_done = true;
+        emit finished(true, {});
+        return;
     }
     auto *tiles = new TileSession(QCoreApplication::instance());
     tiles->adopt(m_tunnel);

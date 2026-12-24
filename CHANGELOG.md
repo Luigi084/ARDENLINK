@@ -1,5 +1,10 @@
 # Historique des versions d'ARDENLINK
 
+## 0.13.0 — 24 décembre 2026
+- Client Windows, plein écran : l'affichage s'ouvre dans **une seule fenêtre d'ARDENLINK**, même en mode tuiles (les deux moitiés y sont des fenêtres enfants côte à côte). Elle n'est plus « toujours au-dessus » : une fenêtre du PC client peut passer par-dessus sans casser l'autre moitié.
+- La barre des tâches de l'écran couvert reste cachée pendant l'affichage, même quand on travaille sur l'autre écran du PC client (remise à la fermeture, et au démarrage de l'appli après une fermeture brutale).
+- Raccourcis clavier vers le PC distant : quand la fenêtre d'ARDENLINK est au premier plan, Ctrl / Alt / Windows + touche (ex. Ctrl+Alt+T) et la touche Windows partent vers le PC distant au lieu d'être pris par le PC client. Alt+F4 aussi. Ctrl+Alt+Suppr reste réservé à Windows.
+
 ## 0.12.0 — 14 décembre 2026
 - **Hébergement sous Windows** (premier essai) : « Héberger ce PC » depuis l'appli, avec une seule demande d'autorisation administrateur (UAC).
   - Agent ARDENLINK en service Windows (compte système, démarre avec le PC, redémarre s'il s'arrête), journal dans `C:\ProgramData\ARDENLINK\agent.log`. Configuration lisible seulement par le système et les administrateurs.

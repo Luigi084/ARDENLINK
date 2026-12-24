@@ -243,7 +243,7 @@ index d89bb1d..fe39d04 100644
 +    LiSendKeyboardEvent2(vkCtrl, KEY_ACTION_UP, 0, 0);
 +}
 diff --git a/app/streaming/input/mouse.cpp b/app/streaming/input/mouse.cpp
-index c5bd1fd..86c16f8 100644
+index c5bd1fd..e9c273d 100644
 --- a/app/streaming/input/mouse.cpp
 +++ b/app/streaming/input/mouse.cpp
 @@ -139,6 +139,10 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
@@ -266,7 +266,7 @@ index c5bd1fd..86c16f8 100644
 +        // seule celle qui est sous le curseur envoie sa position. Sinon, la fenetre que l'on vient
 +        // de quitter renvoie une position collee a son bord et le curseur fait des allers-retours
 +        // a la jonction.
-+        static const bool s_Tiled = SDL_getenv("ARDENLINK_WINDOW") != nullptr;
++        static const bool s_Tiled = SDL_getenv("ARDENLINK_TILE") != nullptr;
 +        if (s_Tiled) {
 +            const Uint32 held = SDL_GetMouseState(nullptr, nullptr);
 +            if (mouseInVideoRegion && SDL_GetMouseFocus() == m_Window) {
@@ -300,10 +300,21 @@ index c5bd1fd..86c16f8 100644
              if (!mouseInVideoRegion && buttonState != 0) {
                  // If we still have a button pressed on leave, wait for that to come up
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 33d6163..f0f4ec8 100644
+index 33d6163..1729bba 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
-@@ -1875,7 +1875,7 @@ void Session::exec()
+@@ -1,4 +1,10 @@
+ #include "session.h"
++
++#ifdef Q_OS_WIN32
++// ARDENLINK : affichage dans la fenetre d'ARDENLINK (ARDENLINK_PARENT)
++#include <SDL_syswm.h>
++#include <windows.h>
++#endif
+ #include "settings/streamingpreferences.h"
+ #include "streaming/streamutils.h"
+ #include "backend/richpresencemanager.h"
+@@ -1875,7 +1881,7 @@ void Session::exec()
  #ifdef Q_OS_DARWIN
      std::string windowName = QString(m_Computer->name).toStdString();
  #else
@@ -312,7 +323,7 @@ index 33d6163..f0f4ec8 100644
  #endif
  
      m_Window = SDL_CreateWindow(windowName.c_str(),
-@@ -1910,6 +1910,23 @@ void Session::exec()
+@@ -1910,6 +1916,52 @@ void Session::exec()
  
      m_InputHandler->setWindow(m_Window);
  
@@ -327,6 +338,35 @@ index 33d6163..f0f4ec8 100644
 +            SDL_SetWindowResizable(m_Window, SDL_FALSE);
 +            SDL_SetWindowSize(m_Window, tw, th);
 +            SDL_SetWindowPosition(m_Window, tx, ty);
++#ifdef Q_OS_WIN32
++            // ARDENLINK_PARENT : fenetre d'ARDENLINK qui accueille l'affichage (une seule fenetre sur
++            // le PC client, meme en mode tuiles). L'affichage y devient une fenetre enfant, posee en
++            // x,y dans cette fenetre : on peut poser une fenetre du PC client par-dessus sans casser
++            // l'autre moitie, et la barre des taches est geree par ARDENLINK.
++            if (const char* parentEnv = SDL_getenv("ARDENLINK_PARENT")) {
++                HWND parent = (HWND)(uintptr_t)SDL_strtoull(parentEnv, nullptr, 10);
++                SDL_SysWMinfo info;
++                SDL_VERSION(&info.version);
++                if (parent != nullptr && IsWindow(parent) && SDL_GetWindowWMInfo(m_Window, &info) &&
++                        info.subsystem == SDL_SYSWM_WINDOWS) {
++                    HWND hwnd = info.info.win.window;
++                    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
++                    style &= ~(LONG_PTR)(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
++                    style |= WS_CHILD | WS_CLIPSIBLINGS;
++                    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
++                    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
++                    ex &= ~(LONG_PTR)(WS_EX_TOPMOST | WS_EX_APPWINDOW | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE);
++                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
++                    SetParent(hwnd, parent);
++                    SetWindowPos(hwnd, nullptr, tx, ty, tw, th, SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
++                    // Alt+F4 part vers l'hote, il ne ferme pas la fenetre d'ARDENLINK
++                    SDL_SetHint(SDL_HINT_WINDOWS_NO_CLOSE_ON_ALT_F4, "1");
++                    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "ARDENLINK : affichage %dx%d a %d,%d dans la fenetre d'ARDENLINK", tw, th, tx, ty);
++                    tile = nullptr;
++                }
++            }
++            if (tile != nullptr)
++#endif
 +            // au-dessus de la barre des taches (Windows) et des panneaux du bureau local
 +            SDL_SetWindowAlwaysOnTop(m_Window, SDL_TRUE);
 +            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "ARDENLINK : tuile %dx%d a %d,%d", tw, th, tx, ty);
